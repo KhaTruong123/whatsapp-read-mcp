@@ -140,7 +140,6 @@ if [ -d "$HOME/.claude" ] || command -v claude >/dev/null 2>&1; then
 			"Read(/$DATA_DIR/allowlist.json)" \
 			"Read(/$DATA_DIR/logs/**)" \
 			"Edit(/$DATA_DIR/**)" \
-			"Write(/$DATA_DIR/**)" \
 			"Read(/$CONTAINER/**)")
 		echo "Quy tắc chặn: $result"
 	fi
