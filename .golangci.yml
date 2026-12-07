@@ -1,0 +1,34 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+  settings:
+    depguard:
+      rules:
+        wa-mcp-has-no-protocol-library:
+          files:
+            - "**/cmd/wa-mcp/**"
+            - "**/internal/mcpserver/**"
+            - "**/internal/store/**"
+            - "**/internal/access/**"
+            - "**/internal/render/**"
+            - "**/internal/allowlist/**"
+            - "**/internal/datadir/**"
+            - "**/internal/logx/**"
+          deny:
+            - pkg: go.mau.fi/whatsmeow
+              desc: the read server must not link a WhatsApp protocol library
+        protocol-library-only-in-bridge:
+          files:
+            - "$all"
+            - "!**/internal/bridge/**"
+            - "!**/cmd/wa-bridge/**"
+          deny:
+            - pkg: go.mau.fi/whatsmeow
+              desc: the WhatsApp protocol library is allowed only in the bridge packages
