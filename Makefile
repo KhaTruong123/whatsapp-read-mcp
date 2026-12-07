@@ -14,3 +14,5 @@ check: test lint
 build:
 	mkdir -p bin
 	CGO_ENABLED=0 go build -o bin/wa-mcp ./cmd/wa-mcp
+	CGO_ENABLED=0 go build -trimpath -o bin/.wa-desktop-sync.new ./cmd/wa-desktop-sync
+	sh scripts/replace-if-changed.sh bin/.wa-desktop-sync.new bin/wa-desktop-sync
