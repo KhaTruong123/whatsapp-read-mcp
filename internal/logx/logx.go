@@ -40,6 +40,10 @@ const (
 	EventGateScope      EventName = "gate_scope"
 	EventGateRefused    EventName = "gate_refused"
 	EventAllowlistError EventName = "allowlist_error"
+	EventSyncStarted    EventName = "sync_started"
+	EventSyncFinished   EventName = "sync_finished"
+	EventSyncChat       EventName = "sync_chat"
+	EventMediaCopy      EventName = "media_copy"
 )
 
 // Count keys.
@@ -49,6 +53,10 @@ const (
 	KeyLimit   CountKey = "limit"
 	KeyPending CountKey = "pending"
 	KeyElapsed CountKey = "elapsed"
+	KeyChats   CountKey = "chats"
+	KeyCopied  CountKey = "copied"
+	KeyRevoked CountKey = "revoked"
+	KeyDeleted CountKey = "deleted"
 )
 
 // Error codes.
@@ -60,11 +68,20 @@ const (
 	CodeAllowlistUnreadable ErrCode = "allowlist_unreadable"
 	CodeMediaNotAvailable   ErrCode = "media_not_available"
 	CodeQueueFull           ErrCode = "queue_full"
+	CodeSourceNotFound      ErrCode = "source_not_found"
+	CodeNoFullDiskAccess    ErrCode = "no_full_disk_access"
+	CodeSourceBusy          ErrCode = "source_busy"
+	CodeSchemaChanged       ErrCode = "schema_changed"
+	CodeMediaUnavailable    ErrCode = "media_unavailable"
+	CodeMediaTooLarge       ErrCode = "media_too_large"
+	CodeMediaCopyFailed     ErrCode = "media_copy_failed"
+	CodeMessageChanged      ErrCode = "message_changed"
 )
 
 // Binaries.
 const (
-	BinaryWaMcp Binary = "wa-mcp"
+	BinaryWaMcp         Binary = "wa-mcp"
+	BinaryWaDesktopSync Binary = "wa-desktop-sync"
 )
 
 // Field is one typed value on an event.

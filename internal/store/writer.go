@@ -40,8 +40,9 @@ type Record struct {
 
 // Writer owns messages.db for the ingest side.
 type Writer struct {
-	db  *sql.DB
-	log *logx.Logger
+	path string
+	db   *sql.DB
+	log  *logx.Logger
 }
 
 // OpenWriter creates messages.db (mode 0600) if needed and applies the schema.
@@ -71,7 +72,7 @@ func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
 		return nil, ErrStoreOpen
 	}
 	log.Event(logx.EventStoreOpened)
-	return &Writer{db: db, log: log}, nil
+	return &Writer{path: path, db: db, log: log}, nil
 }
 
 // Close closes the database.
