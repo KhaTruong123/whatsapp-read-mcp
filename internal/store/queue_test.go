@@ -53,3 +53,17 @@ func TestEnqueueRefusesBeyondTwentyPending(t *testing.T) {
 		t.Fatalf("repeat of queued id: %v", err)
 	}
 }
+
+func TestResultReturnsStatusAndRelativeFile(t *testing.T) {
+	q := openQueue(t)
+	if _, _, ok, err := q.Result(7); ok || err != nil {
+		t.Fatalf("Result for unknown id = %v, %v", ok, err)
+	}
+	if err := q.Enqueue(7); err != nil {
+		t.Fatal(err)
+	}
+	st, rel, ok, err := q.Result(7)
+	if err != nil || !ok || st != store.StatusQueued || rel != "" {
+		t.Fatalf("Result = %q %q %v %v", st, rel, ok, err)
+	}
+}

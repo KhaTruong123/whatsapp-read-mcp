@@ -25,6 +25,10 @@ type ChatScope struct{ jid string }
 // JID returns the chat the scope covers.
 func (s ChatScope) JID() string { return s.jid }
 
+// AsSet turns the permission for one chat into a set of exactly that chat.
+// It grants nothing the scope did not already grant.
+func (s ChatScope) AsSet() ScopeSet { return ScopeSet{jids: []string{s.jid}} }
+
 // ScopeSet is permission to read every allowlisted chat.
 type ScopeSet struct{ jids []string }
 

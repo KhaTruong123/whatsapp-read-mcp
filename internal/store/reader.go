@@ -49,6 +49,7 @@ type ChatSummary struct {
 	Name          string
 	Kind          string
 	LastMessageAt int64
+	MessageCount  int
 }
 
 // MediaInfo describes the attachment of one message.
@@ -175,7 +176,8 @@ func (r *Reader) ChatSummaries(scopes access.ScopeSet) ([]ChatSummary, error) {
 		return nil, nil
 	}
 	start := time.Now()
-	query := "SELECT jid, COALESCE(name,''), COALESCE(kind,'other'), COALESCE(last_message_at,0)" + //nolint:gosec // only constant text and "?" placeholders are joined; values are bound
+	query := "SELECT jid, COALESCE(name,''), COALESCE(kind,'other'), COALESCE(last_message_at,0)," + //nolint:gosec // only constant text and "?" placeholders are joined; values are bound
+		" (SELECT count(*) FROM messages m WHERE m.chat_jid = chats.jid)" +
 		" FROM chats WHERE jid IN (" + placeholders(len(jids)) + ") ORDER BY last_message_at DESC, jid"
 	rows, err := r.conn.QueryContext(context.Background(), query, jidArgs(jids)...)
 	if err != nil {
@@ -185,7 +187,7 @@ func (r *Reader) ChatSummaries(scopes access.ScopeSet) ([]ChatSummary, error) {
 	var out []ChatSummary
 	for rows.Next() {
 		var c ChatSummary
-		if err := rows.Scan(&c.JID, &c.Name, &c.Kind, &c.LastMessageAt); err != nil {
+		if err := rows.Scan(&c.JID, &c.Name, &c.Kind, &c.LastMessageAt, &c.MessageCount); err != nil {
 			return nil, r.queryFailed(logx.EventChatSummaries)
 		}
 		out = append(out, c)

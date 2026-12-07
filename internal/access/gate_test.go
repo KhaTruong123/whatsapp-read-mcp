@@ -115,3 +115,14 @@ func TestGateRefusesAmbiguousLabel(t *testing.T) {
 		t.Fatalf("jid still works: %v", err)
 	}
 }
+
+func TestChatScopeAsSetCoversOnlyThatChat(t *testing.T) {
+	g, _ := newGate(t)
+	scope, err := g.Scope(allowedJID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scope.AsSet().JIDs(); len(got) != 1 || got[0] != allowedJID {
+		t.Fatalf("AsSet = %v", got)
+	}
+}

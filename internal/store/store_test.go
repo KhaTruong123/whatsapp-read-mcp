@@ -217,6 +217,9 @@ func TestChatSummariesOnlyListScopedChats(t *testing.T) {
 	if err != nil || len(sums) != 1 || sums[0].JID != testfixture.AllowedJID || sums[0].Name != testfixture.AllowedLabel {
 		t.Fatalf("summaries = %+v, %v", sums, err)
 	}
+	if sums[0].MessageCount != f.AllowedTotal {
+		t.Fatalf("message count = %d, want %d", sums[0].MessageCount, f.AllowedTotal)
+	}
 }
 
 func TestMediaInfoSameAnswerForMissingAndHidden(t *testing.T) {

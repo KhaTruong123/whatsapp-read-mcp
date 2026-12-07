@@ -127,3 +127,19 @@ func (q *Queue) PendingCount() (int, error) {
 	}
 	return n, nil
 }
+
+// Result returns the state of one request and the file path it produced,
+// relative to the media folder. ok is false when it was never enqueued.
+func (q *Queue) Result(messageID int64) (st Status, fileRel string, ok bool, err error) {
+	var s string
+	var rel sql.NullString
+	err = q.db.QueryRow(`SELECT status, file_rel FROM requests WHERE message_id = ?`, messageID).Scan(&s, &rel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		q.log.Event(logx.EventMediaEnqueue, logx.Code(logx.CodeQueryFailed))
+		return "", "", false, ErrStoreQuery
+	}
+	return Status(s), rel.String, true, nil
+}
