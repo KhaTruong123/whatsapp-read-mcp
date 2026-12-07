@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	notAvailable  = "Chat not available. Only chats on Kelvin's allowlist can be read. Call list_allowed_chats to see them."
+	notAvailable  = "Chat not available. Only chats on the user's allowlist can be read. Call list_allowed_chats to see them."
 	msgNotAvail   = "Message not available. Only messages in allowlisted chats can be read."
 	badCursor     = "before_cursor is not valid for this chat. Call again without it."
-	noDataYet     = `No WhatsApp data yet. Ask Kelvin to run "wa-desktop-sync status" in Terminal.`
-	allowlistBad  = `The allowlist cannot be read safely, so no chat is readable. Ask Kelvin to run "wa-mcp allow list" in Terminal.`
+	noDataYet     = `No WhatsApp data yet. Ask the user to run "wa-desktop-sync status" in Terminal.`
+	allowlistBad  = `The allowlist cannot be read safely, so no chat is readable. Ask the user to run "wa-desktop-sync allow list" in Terminal.`
 	queueFullText = "Too many media requests are waiting. Try again in a minute."
 )
 

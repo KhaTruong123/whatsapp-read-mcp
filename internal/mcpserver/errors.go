@@ -10,11 +10,11 @@ import (
 
 // Fixed refusal texts. They never carry a path, a driver message or a chat id.
 const (
-	msgChatNotAvailable    = "Chat not available. Only chats on Kelvin's allowlist can be read. Call list_allowed_chats to see them."
+	msgChatNotAvailable    = "Chat not available. Only chats on the user's allowlist can be read. Call list_allowed_chats to see them."
 	msgMessageNotAvailable = "Message not available. Only messages in allowlisted chats can be read."
-	msgAllowlistUnreadable = `The allowlist cannot be read safely, so no chat is readable. Ask Kelvin to run "wa-mcp allow list" in Terminal.`
+	msgAllowlistUnreadable = `The allowlist cannot be read safely, so no chat is readable. Ask the user to run "wa-desktop-sync allow list" in Terminal.`
 	msgBadCursor           = "before_cursor is not valid for this chat. Call again without it."
-	msgNoData              = `No WhatsApp data yet. Ask Kelvin to run "wa-desktop-sync status" in Terminal.`
+	msgNoData              = `No WhatsApp data yet. Ask the user to run "wa-desktop-sync status" in Terminal.`
 	msgQueueFull           = "Too many media requests are waiting. Try again in a minute."
 	msgStoreUnreadable     = "WhatsApp data could not be read right now. Try again in a minute."
 	msgBadArguments        = "The arguments are not valid for this tool. Check the tool description."

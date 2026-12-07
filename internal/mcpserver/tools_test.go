@@ -161,12 +161,12 @@ func TestListAllowedChatsShowsOnlyAllowlistedChats(t *testing.T) {
 func TestChatLabelComesFromAllowlistNotGroupSubject(t *testing.T) {
 	e := newEnv(t)
 	if err := allowlist.Save(e.f.Dir.AllowlistFile(), allowlist.List{Version: 1, Chats: []allowlist.Entry{
-		{JID: testfixture.AllowedJID, Label: "Kelvin Label"},
+		{JID: testfixture.AllowedJID, Label: "Example Label"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	out := decode[readOut](t, e.call("read_messages", map[string]any{"chat": "kelvin label"}))
-	if out.Label != "Kelvin Label" || out.Chat != testfixture.AllowedJID {
+	out := decode[readOut](t, e.call("read_messages", map[string]any{"chat": "example label"}))
+	if out.Label != "Example Label" || out.Chat != testfixture.AllowedJID {
 		t.Fatalf("label = %q chat = %q", out.Label, out.Chat)
 	}
 }

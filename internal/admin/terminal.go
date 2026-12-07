@@ -33,7 +33,7 @@ const (
 	WordWipe  = "WIPE"
 )
 
-const noTerminalMessage = "This command must be run by Kelvin in Terminal."
+const noTerminalMessage = "This command must be run by you in Terminal."
 
 // IO is the terminal the command talks to.
 type IO struct {

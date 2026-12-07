@@ -42,7 +42,7 @@ func TestAllowAddRefusesWithoutTerminal(t *testing.T) {
 	if code := AllowAdd(d, "group"); code != ExitNoTerminal {
 		t.Fatalf("exit = %d", code)
 	}
-	if !strings.Contains(out.String(), "This command must be run by Kelvin in Terminal.") {
+	if !strings.Contains(out.String(), "This command must be run by you in Terminal.") {
 		t.Fatalf("output = %q", out.String())
 	}
 	if fileExists(path) {
@@ -259,7 +259,7 @@ func TestWipeRequiresTypedConfirmation(t *testing.T) {
 	if code := Wipe(d); code != ExitNoTerminal || !fileExists(d.Dir.MessagesDB()) {
 		t.Fatalf("no-terminal wipe: exit %d", code)
 	}
-	if !strings.Contains(out.String(), "must be run by Kelvin in Terminal") {
+	if !strings.Contains(out.String(), "must be run by you in Terminal") {
 		t.Fatalf("output = %q", out.String())
 	}
 }

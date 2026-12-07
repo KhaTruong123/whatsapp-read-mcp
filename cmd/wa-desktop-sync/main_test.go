@@ -266,7 +266,7 @@ func TestHelperBinaryRefusesWipeWithoutTerminal(t *testing.T) {
 	if err == nil {
 		t.Fatalf("wipe succeeded without a terminal: %s", out)
 	}
-	if !strings.Contains(string(out), "This command must be run by Kelvin in Terminal.") {
+	if !strings.Contains(string(out), "This command must be run by you in Terminal.") {
 		t.Fatalf("output %q", out)
 	}
 	if _, err := os.Stat(marker); err != nil {
