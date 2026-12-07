@@ -40,7 +40,7 @@ func Load(path string) (List, error) {
 	if err != nil || !linfo.Mode().IsRegular() {
 		return List{}, ErrUnreadable
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- path is the allowlist location chosen by the caller
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // #nosec G304 -- path is the allowlist location chosen by the caller
 	if err != nil {
 		return List{}, ErrUnreadable
 	}
@@ -50,6 +50,11 @@ func Load(path string) (List, error) {
 		return List{}, ErrUnreadable
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() || st.Nlink != 1 {
+		return List{}, ErrUnreadable
+	}
+	// The open used O_NONBLOCK so a named pipe cannot hold it; the handle is a
+	// regular file now, so reads can block normally again.
+	if err := syscall.SetNonblock(int(f.Fd()), false); err != nil { //nolint:gosec // a file descriptor fits in int
 		return List{}, ErrUnreadable
 	}
 	raw, err := io.ReadAll(f)

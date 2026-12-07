@@ -50,7 +50,7 @@ func OpenQueue(path string, log *logx.Logger) (*Queue, error) {
 
 // OpenQueueIn is OpenQueue for a file inside an opened data folder.
 func OpenQueueIn(root *datadir.Root, name string, log *logx.Logger) (*Queue, error) {
-	db, f, err := openStoreDB(root, name, url.Values{"_txlock": {"immediate"}}, log)
+	db, f, err := openStoreDB(root, name, "", url.Values{"_txlock": {"immediate"}}, log)
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen

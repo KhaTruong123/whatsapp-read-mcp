@@ -117,7 +117,7 @@ func dataFiles(t *testing.T, e *env) []string {
 // that is not allowlisted, or when a file appeared that is not one of ours.
 func assertNoSourceCopy(t *testing.T, e *env) {
 	t.Helper()
-	known := map[string]bool{"logs": true, "media": true, "allowlist.json": true, "sync.lock": true}
+	known := map[string]bool{"logs": true, "media": true, "allowlist.json": true, "sync.lock": true, "messages.db.running": true}
 	for _, db := range []string{"messages.db", "media-queue.db"} {
 		for _, s := range []string{"", "-wal", "-shm", "-journal"} {
 			known[db+s] = true

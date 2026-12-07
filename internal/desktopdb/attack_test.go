@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
@@ -305,5 +307,76 @@ func TestMessagesDBSwappedForLinkDuringSyncLeavesTargetUntouchedAndMediaStillCop
 	req, ok, err := e.queue().Result(id)
 	if err != nil || !ok || req.Status != store.StatusDone {
 		t.Fatalf("request after the swap = %+v %v %v", req, ok, err)
+	}
+}
+
+func TestNamedPipeInPlaceOfAllowlistEndsRunAndReleasesLock(t *testing.T) {
+	e := attackEnv(t)
+	if err := os.Remove(e.Dir.AllowlistFile()); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(e.Dir.AllowlistFile(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		res desktopdb.Result
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() { r, err := e.run(); done <- outcome{r, err} }()
+	select {
+	case o := <-done:
+		if !errors.Is(o.err, desktopdb.ErrAllowlistBad) {
+			t.Fatalf("run = %q %v, want an allowlist error", o.res.State, o.err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run hung on a named pipe in place of the allowlist")
+	}
+	// The lock is free again: the next run is not "already running".
+	if err := os.Remove(e.Dir.AllowlistFile()); err != nil {
+		t.Fatal(err)
+	}
+	e.allow(allowedJID)
+	if _, err := e.run(); errors.Is(err, desktopdb.ErrSyncRunning) {
+		t.Fatal("the lock was still held after the run ended")
+	}
+}
+
+func TestRunMarkerLeftByKilledRunIsClearedAndNextSyncRefillsStore(t *testing.T) {
+	e := attackEnv(t)
+	if _, err := e.run(); err != nil {
+		t.Fatal(err)
+	}
+	marker := e.Dir.Join("messages.db.running")
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Fatalf("a finished run left its marker: %v", err)
+	}
+	countRows := func() int {
+		db, err := sql.Open("sqlite", "file:"+e.Dir.MessagesDB()+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM messages`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	want := countRows()
+	if want == 0 {
+		t.Fatal("the first sync stored no messages")
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(); got != want {
+		t.Fatalf("the sync after a killed run stored %d messages, want %d", got, want)
+	}
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Fatalf("the recovery run left its marker: %v", err)
 	}
 }

@@ -13,6 +13,9 @@ import (
 
 const batchSize = 500
 
+// runMarkerSuffix is added to the store name to get the run marker name.
+const runMarkerSuffix = ".running"
+
 // Chat is one row of the chat catalog.
 type Chat struct {
 	JID           string
@@ -45,6 +48,9 @@ type Writer struct {
 	file *os.File
 	db   *sql.DB
 	log  *logx.Logger
+	// root and marker name the run marker, removed after a clean close.
+	root   *datadir.Root
+	marker string
 	// stage, when set, is one open transaction that every write joins until
 	// CommitStage or RollbackStage.
 	stage *sql.Tx
@@ -118,16 +124,26 @@ func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
 
 // OpenWriterIn is OpenWriter for a file inside an opened data folder.
 func OpenWriterIn(root *datadir.Root, name string, log *logx.Logger) (*Writer, error) {
-	db, f, err := openStoreDB(root, name, nil, log)
+	marker := name + runMarkerSuffix
+	db, f, err := openStoreDB(root, name, marker, nil, log)
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
+	own, err := root.Clone()
 	fail := func() (*Writer, error) {
 		_ = db.Close()
 		_ = f.Close()
+		if own != nil {
+			_ = own.Raw().Remove(marker)
+			_ = own.Close()
+		}
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
+	}
+	if err != nil {
+		_ = root.Raw().Remove(marker)
+		return fail()
 	}
 	if _, err := db.Exec(messagesSchema); err != nil {
 		return fail()
@@ -136,7 +152,7 @@ func OpenWriterIn(root *datadir.Root, name string, log *logx.Logger) (*Writer, e
 		return fail()
 	}
 	log.Event(logx.EventStoreOpened)
-	return &Writer{path: root.Join(name), file: f, db: db, log: log}, nil
+	return &Writer{path: root.Join(name), file: f, db: db, log: log, root: own, marker: marker}, nil
 }
 
 // OpenReader opens a read-only reader on the file this writer holds, so it
@@ -151,10 +167,17 @@ func (w *Writer) OpenReader() (*Reader, error) {
 }
 
 // Close closes the database and the file.
+//
+// The run marker is removed only after the database closed without error, so
+// a run that fails to close cleanly makes the next open rebuild the file.
 func (w *Writer) Close() error {
 	w.RollbackStage()
 	err := w.db.Close()
 	_ = w.file.Close()
+	if err == nil {
+		err = w.root.Raw().Remove(w.marker)
+	}
+	_ = w.root.Close()
 	return err
 }
 

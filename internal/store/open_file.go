@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/logx"
@@ -135,10 +136,34 @@ func quickCheck(db *sql.DB) error {
 // openStoreDB opens one of our read-write databases on its checked descriptor
 // with an in-memory journal. A damaged file is emptied through the held handle
 // and opened again, once.
-func openStoreDB(root *datadir.Root, name string, extra url.Values, log *logx.Logger) (*sql.DB, *os.File, error) {
+//
+// With a marker name, the open also guards against a run that was killed in
+// the middle of a commit: quick_check cannot see a commit that was only half
+// written to a file whose b-trees are still valid. The marker is created
+// before the first write and removed by the caller after a clean close, so a
+// marker found at open means the last run did not finish, and the file is
+// emptied the same way as a damaged one.
+func openStoreDB(root *datadir.Root, name, marker string, extra url.Values, log *logx.Logger) (*sql.DB, *os.File, error) {
 	f, err := openStoreFile(root, name)
 	if err != nil {
 		return nil, nil, err
+	}
+	fail := func(err error) (*sql.DB, *os.File, error) {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if marker != "" {
+		if _, err := root.Raw().Lstat(marker); err == nil {
+			log.Event(logx.EventStoreOpened, logx.Code(logx.CodeStoreRebuilt))
+			if err := f.Truncate(0); err != nil {
+				return fail(err)
+			}
+			if err := root.Raw().Remove(marker); err != nil {
+				return fail(err)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fail(err)
+		}
 	}
 	q := url.Values{"_pragma": {"journal_mode(MEMORY)"}}
 	for k, v := range extra {
@@ -148,19 +173,51 @@ func openStoreDB(root *datadir.Root, name string, extra url.Values, log *logx.Lo
 	if err != nil && isDamage(err) {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeStoreRebuilt))
 		if terr := f.Truncate(0); terr != nil {
-			_ = f.Close()
-			return nil, nil, terr
+			return fail(terr)
 		}
 		db, err = openChecked(f, q)
 	}
 	if err != nil {
-		_ = f.Close()
-		return nil, nil, err
+		return fail(err)
+	}
+	if marker != "" {
+		if err := createRunMarker(root, marker); err != nil {
+			_ = db.Close()
+			return fail(err)
+		}
 	}
 	return db, f, nil
 }
 
+// createRunMarker creates the marker exclusively and without following a link,
+// and syncs it, so it exists on disk before the first write.
+func createRunMarker(root *datadir.Root, marker string) error {
+	m, err := root.Raw().OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := m.Sync(); err != nil {
+		_ = m.Close()
+		return err
+	}
+	return m.Close()
+}
+
+// hasWALHeader reports whether the file header says the database is in WAL
+// format (file format version bytes 18 and 19 are 2). SQLite would then look
+// for /dev/fd/<n>-wal and fail to open, so the file is treated as damaged.
+func hasWALHeader(f *os.File) bool {
+	var h [20]byte
+	if n, _ := f.ReadAt(h[:], 0); n < len(h) {
+		return false
+	}
+	return h[18] == 2 || h[19] == 2
+}
+
 func openChecked(f *os.File, q url.Values) (*sql.DB, error) {
+	if hasWALHeader(f) {
+		return nil, errDamaged
+	}
 	db, err := openOnDescriptor(f, false, q)
 	if err != nil {
 		return nil, err

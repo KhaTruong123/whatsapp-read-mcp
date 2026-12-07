@@ -60,6 +60,16 @@ func OpenRootAt(path string) (*Root, error) { return openRootAt(path) }
 // path. A path built this way is safe to hand over only after CheckSQLiteFiles.
 func (r *Root) Join(name string) string { return filepath.Join(r.path, name) }
 
+// Clone opens a second handle on the same folder. The clone is closed on its
+// own, so it can outlive the handle it was made from.
+func (r *Root) Clone() (*Root, error) {
+	c, err := r.r.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	return &Root{r: c, path: r.path}, nil
+}
+
 // Close closes the folder handle.
 func (r *Root) Close() error { return r.r.Close() }
 
@@ -129,7 +139,10 @@ func (r *Root) OpenReadOnly(name string) (*os.File, error) {
 	if !notLinked(info) {
 		return nil, ErrLinked
 	}
-	f, err := r.r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	// O_NONBLOCK keeps the open from waiting on a named pipe that took the
+	// place of the file after the Lstat; it is cleared once the handle is
+	// known to be a regular file.
+	f, err := r.r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
 			return nil, ErrLinked
@@ -140,6 +153,10 @@ func (r *Root) OpenReadOnly(name string) (*os.File, error) {
 	if err != nil || !notLinked(opened) || !os.SameFile(info, opened) {
 		_ = f.Close()
 		return nil, ErrLinked
+	}
+	if err := syscall.SetNonblock(int(f.Fd()), false); err != nil { //nolint:gosec // a file descriptor fits in int
+		_ = f.Close()
+		return nil, err
 	}
 	return f, nil
 }
