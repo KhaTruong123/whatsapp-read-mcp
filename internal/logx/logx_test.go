@@ -117,3 +117,92 @@ func parseSources(t *testing.T) []*ast.File {
 	}
 	return files
 }
+
+func linkVictim(t *testing.T) (path string, data []byte) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "protected.bin")
+	data = bytes.Repeat([]byte("synthetic protected bytes "), 300000) // larger than MaxFileBytes
+	if err := os.WriteFile(path, data, 0o644); err != nil {           //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	return path, data
+}
+
+func requireVictimUntouched(t *testing.T, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path) //nolint:gosec // temp path from the test
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("the linked file changed (%d bytes, want %d): %v", len(got), len(want), err)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Fatalf("the linked file mode changed to %v", info.Mode().Perm())
+	}
+}
+
+func TestOpenFileRefusesSymlinkedLogFile(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	victim, data := linkVictim(t)
+	if err := os.Symlink(victim, d.LogFile(string(logx.BinaryWaDesktopSync))); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := logx.OpenFile(d, logx.BinaryWaDesktopSync); err == nil {
+		l.Event(logx.EventSyncStarted)
+		_ = l.Close()
+		t.Fatal("OpenFile followed a symlinked log file")
+	}
+	requireVictimUntouched(t, victim, data)
+}
+
+func TestOpenFileRefusesHardLinkedLogFile(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	victim, data := linkVictim(t)
+	if err := os.Link(victim, d.LogFile(string(logx.BinaryWaDesktopSync))); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := logx.OpenFile(d, logx.BinaryWaDesktopSync); err == nil {
+		l.Event(logx.EventSyncStarted)
+		_ = l.Close()
+		t.Fatal("OpenFile wrote through a hard linked log file")
+	}
+	requireVictimUntouched(t, victim, data)
+}
+
+func TestOpenFileRefusesSymlinkedLogsFolder(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o755); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Chmod(elsewhere, 0o755); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Remove(d.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, d.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := logx.OpenFile(d, logx.BinaryWaDesktopSync); err == nil {
+		_ = l.Close()
+		t.Fatal("OpenFile followed a symlinked logs folder")
+	}
+	entries, _ := os.ReadDir(elsewhere)
+	if len(entries) != 0 {
+		t.Fatalf("a file was created behind the link: %v", entries)
+	}
+	if info, _ := os.Stat(elsewhere); info.Mode().Perm() != 0o755 {
+		t.Fatalf("the linked folder mode changed to %v", info.Mode().Perm())
+	}
+}

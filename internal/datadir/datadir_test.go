@@ -1,6 +1,7 @@
 package datadir_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -91,5 +92,107 @@ func TestEnsureRefusesSymlinkedFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(target, "logs")); err == nil {
 		t.Fatal("Ensure created folders behind the link")
+	}
+}
+
+func TestRootOpenFileRefusesLinks(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(t.TempDir(), "protected.bin")
+	if err := os.WriteFile(victim, []byte("synthetic"), 0o644); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, d.Join("sym")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(victim, d.Join("hard")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := d.OpenRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	for _, name := range []string{"sym", "hard"} {
+		if f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_TRUNC); err == nil {
+			_ = f.Close()
+			t.Fatalf("%s: a link was opened", name)
+		}
+	}
+	if got, _ := os.ReadFile(victim); string(got) != "synthetic" { //nolint:gosec // temp path from the test
+		t.Fatalf("the linked file changed: %q", got)
+	}
+	if got := mode(t, victim); got != 0o644 {
+		t.Fatalf("the linked file mode changed to %o", got)
+	}
+}
+
+func TestRootCheckSQLiteFilesNamesEveryLinkedSibling(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	root, err := d.OpenRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.CheckSQLiteFiles("x.db"); err != nil {
+		t.Fatalf("absent files: %v", err)
+	}
+	for _, sibling := range []string{"-journal", "-wal", "-shm"} {
+		if err := os.Symlink("/nonexistent", d.Join("x.db"+sibling)); err != nil {
+			t.Fatal(err)
+		}
+		if err := root.CheckSQLiteFiles("x.db"); !errors.Is(err, datadir.ErrLinked) {
+			t.Fatalf("%s: err = %v", sibling, err)
+		}
+		if err := os.Remove(d.Join("x.db" + sibling)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOpenRootRefusesSymlinkedFolder(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "elsewhere")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "data")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := datadir.At(link).OpenRoot(); err == nil {
+		_ = r.Close()
+		t.Fatal("OpenRoot followed a symlinked data folder")
+	}
+}
+
+func TestEnsureRefusesSymlinkedLogsFolder(t *testing.T) {
+	d := datadir.At(filepath.Join(t.TempDir(), "data"))
+	if err := d.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o755); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Chmod(elsewhere, 0o755); err != nil { //nolint:gosec // a deliberately wide mode to prove it is not changed
+		t.Fatal(err)
+	}
+	if err := os.Remove(d.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, d.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Ensure(); err == nil {
+		t.Fatal("Ensure accepted a symlinked logs folder")
+	}
+	if got := mode(t, elsewhere); got != 0o755 {
+		t.Fatalf("the linked folder mode changed to %o", got)
 	}
 }

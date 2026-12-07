@@ -1,8 +1,6 @@
 package desktopdb
 
 import (
-	"errors"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -70,18 +68,25 @@ func Run(cfg Config) (Result, error) {
 	if err := cfg.Dir.Ensure(); err != nil {
 		return fail(nil, ErrStore)
 	}
-	unlock, err := lockRun(cfg.Dir)
+	// Every file operation in the data folder goes through this one handle, so
+	// a link planted inside the folder can never lead a write somewhere else.
+	root, err := cfg.Dir.OpenRoot()
+	if err != nil {
+		return fail(nil, ErrStore)
+	}
+	defer func() { _ = root.Close() }()
+	unlock, err := lockRun(root)
 	if err != nil {
 		return fail(nil, err)
 	}
 	defer unlock()
-	removeLeftoverSnapshots(cfg.Dir.Path())
-	w, err := store.OpenWriter(cfg.Dir.MessagesDB(), cfg.Log)
+	removeLeftoverSnapshots(root)
+	w, err := store.OpenWriterIn(root, "messages.db", cfg.Log)
 	if err != nil {
 		return fail(nil, ErrStore)
 	}
 	defer func() { _ = w.Close() }()
-	q, err := store.OpenQueue(cfg.Dir.MediaQueueDB(), cfg.Log)
+	q, err := store.OpenQueueIn(root, "media-queue.db", cfg.Log)
 	if err != nil {
 		return fail(w, ErrStore)
 	}
@@ -95,7 +100,7 @@ func Run(cfg Config) (Result, error) {
 	allowed := scopes.JIDs()
 
 	// Removal takes effect even when the source cannot be read.
-	deleted, err := purgeRemoved(cfg, w, q, allowed)
+	deleted, err := purgeRemoved(root, w, q, allowed)
 	if err != nil {
 		return fail(w, ErrStore)
 	}
@@ -168,7 +173,7 @@ func Run(cfg Config) (Result, error) {
 		return fail(w, ErrStore)
 	}
 
-	done, failed, err := serveMedia(cfg, w, q, schemaRoot(cfg))
+	done, failed, err := serveMedia(cfg, root, w, q, schemaRoot(cfg))
 	res.MediaDone, res.MediaFailed = done, failed
 	if err != nil {
 		return fail(w, ErrStore)
@@ -205,7 +210,7 @@ func codeOf(state string) logx.ErrCode {
 
 // purgeRemoved deletes the rows, watermarks, queue requests and media files of
 // every chat that is not on the allowlist.
-func purgeRemoved(cfg Config, w *store.Writer, q *store.Queue, allowed []string) (int, error) {
+func purgeRemoved(root *datadir.Root, w *store.Writer, q *store.Queue, allowed []string) (int, error) {
 	if _, err := q.PurgeOutside(allowed); err != nil {
 		return 0, err
 	}
@@ -220,7 +225,7 @@ func purgeRemoved(cfg Config, w *store.Writer, q *store.Queue, allowed []string)
 	if err != nil {
 		return 0, err
 	}
-	if err := sweepMedia(cfg.Dir.Join("media"), ids); err != nil {
+	if err := sweepMedia(root, ids); err != nil {
 		return 0, err
 	}
 	return deleted, nil
@@ -270,20 +275,4 @@ func syncChat(src *sourceDB, w *store.Writer, query string, c sourceChat, cutoff
 		return copied, revoked, ErrStore
 	}
 	return copied, revoked, nil
-}
-
-var errNotDir = errors.New("desktopdb: media path is not a folder")
-
-func ensureMediaDir(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return errNotDir
-	}
-	return os.Chmod(path, 0o700) //nolint:gosec // 0700 is the private folder mode
 }

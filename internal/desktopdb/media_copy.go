@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/logx"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
@@ -43,7 +44,7 @@ func schemaRoot(cfg Config) string { return filepath.Join(cfg.Container, "Messag
 // checks the chat and source id of the claimed request against the message
 // before copying, and finishes the request only while it still names the same
 // message.
-func serveMedia(cfg Config, w *store.Writer, q *store.Queue, root string) (done, failed int, err error) {
+func serveMedia(cfg Config, data *datadir.Root, w *store.Writer, q *store.Queue, root string) (done, failed int, err error) {
 	limit := cfg.MaxMediaBytes
 	if limit <= 0 {
 		limit = DefaultMaxMediaBytes
@@ -53,7 +54,26 @@ func serveMedia(cfg Config, w *store.Writer, q *store.Queue, root string) (done,
 		return 0, 0, err
 	}
 	defer func() { _ = reader.Close() }()
-	mediaDir := cfg.Dir.Join("media")
+	// The media folder is opened once, on first use, and every write goes
+	// through that handle. Swapping the folder for a link afterwards cannot
+	// redirect a copy.
+	var media *datadir.Root
+	defer func() {
+		if media != nil {
+			_ = media.Close()
+		}
+	}()
+	openMedia := func() (*datadir.Root, error) {
+		if media != nil {
+			return media, nil
+		}
+		m, err := data.OpenSubdir("media", true)
+		if err != nil {
+			return nil, err
+		}
+		media = m
+		return m, nil
+	}
 
 	for i := 0; i < maxClaimsPerRun; i++ {
 		c, ok, err := q.Claim()
@@ -63,7 +83,7 @@ func serveMedia(cfg Config, w *store.Writer, q *store.Queue, root string) (done,
 		if !ok {
 			break
 		}
-		st, rel, code := serveOne(cfg, w, reader, c, root, mediaDir, limit)
+		st, rel, code := serveOne(cfg, w, reader, c, root, openMedia, limit)
 		if _, err := q.Finish(c, st, rel, code); err != nil {
 			return done, failed, err
 		}
@@ -86,7 +106,7 @@ func btoi(b bool) int {
 
 // serveOne returns the final status, the file name inside the media folder and
 // an error code for one claimed request.
-func serveOne(cfg Config, w *store.Writer, rd *store.Reader, c store.Claimed, root, mediaDir string, limit int64) (store.Status, string, string) {
+func serveOne(cfg Config, w *store.Writer, rd *store.Reader, c store.Claimed, root string, openMedia func() (*datadir.Root, error), limit int64) (store.Status, string, string) {
 	scopes, err := cfg.Gate.AllScopes()
 	if err != nil {
 		return store.StatusFailed, "", codeUnavailable
@@ -105,7 +125,7 @@ func serveOne(cfg Config, w *store.Writer, rd *store.Reader, c store.Claimed, ro
 	if err != nil || chat != c.ChatJID || source != c.SourceID {
 		return store.StatusUnavailable, "", codeChanged
 	}
-	rel, err := copyMedia(root, mediaDir, c.MessageID, info.FileName, ref, limit)
+	rel, err := copyMedia(root, openMedia, c.MessageID, info.FileName, ref, limit)
 	switch {
 	case err == nil:
 		return store.StatusDone, rel, ""
@@ -140,9 +160,9 @@ func resolveMedia(root, ref string) (string, error) {
 	return resolved, nil
 }
 
-// copyMedia copies the file behind ref to <mediaDir>/<id>-<safe name> with
+// copyMedia copies the file behind ref into the media folder as <id>-<safe name> with
 // mode 0600 and returns that name.
-func copyMedia(root, mediaDir string, id int64, title, ref string, limit int64) (string, error) {
+func copyMedia(root string, openMedia func() (*datadir.Root, error), id int64, title, ref string, limit int64) (string, error) {
 	path, err := resolveMedia(root, ref)
 	if err != nil {
 		return "", err
@@ -159,14 +179,15 @@ func copyMedia(root, mediaDir string, id int64, title, ref string, limit int64) 
 	if info.Size() > limit {
 		return "", errMediaTooLarge
 	}
-	if err := ensureMediaDir(mediaDir); err != nil {
+	mediaDir, err := openMedia()
+	if err != nil {
 		return "", err
 	}
+	afterMediaDirOpen()
 	name := strconv.FormatInt(id, 10) + "-" + safeFileName(title, ref)
-	final := filepath.Join(mediaDir, name)
-	part := filepath.Join(mediaDir, "."+name+".part")
-	_ = os.Remove(part)
-	out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) // #nosec G304 -- name is built from the id and a sanitized file name
+	part := "." + name + ".part"
+	_ = mediaDir.Raw().Remove(part)
+	out, err := mediaDir.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return "", err
 	}
@@ -178,11 +199,11 @@ func copyMedia(root, mediaDir string, id int64, title, ref string, limit int64) 
 		err = errMediaTooLarge
 	}
 	if err != nil {
-		_ = os.Remove(part)
+		_ = mediaDir.Raw().Remove(part)
 		return "", err
 	}
-	if err := os.Rename(part, final); err != nil {
-		_ = os.Remove(part)
+	if err := mediaDir.Raw().Rename(part, name); err != nil {
+		_ = mediaDir.Raw().Remove(part)
 		return "", err
 	}
 	return name, nil
@@ -222,6 +243,9 @@ func safeFileName(title, ref string) string {
 // beforeSweepDelete is a test seam between listing and deleting.
 var beforeSweepDelete = func() {}
 
+// afterMediaDirOpen is a test seam between opening the media folder and writing into it.
+var afterMediaDirOpen = func() {}
+
 var mediaNamePattern = regexp.MustCompile(`^([0-9]+)-[A-Za-z0-9._-]+$`)
 
 // sweepMedia removes every entry of the media folder that does not belong to
@@ -231,8 +255,8 @@ var mediaNamePattern = regexp.MustCompile(`^([0-9]+)-[A-Za-z0-9._-]+$`)
 // The folder is opened once as an os.Root and every delete goes through that
 // handle, so swapping the folder for a link after it was opened cannot point a
 // delete anywhere else.
-func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
-	info, err := os.Lstat(dir)
+func sweepMedia(data *datadir.Root, allowedIDs map[int64]struct{}) error {
+	info, err := data.Raw().Lstat("media")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -242,25 +266,19 @@ func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 	if !info.IsDir() {
 		// A link or a file where the folder belongs: drop only that entry and
 		// never read through it.
-		if err := os.Remove(dir); err != nil {
+		if err := data.Raw().Remove("media"); err != nil {
 			return fmt.Errorf("remove media path that is not a folder: %w", err)
 		}
 		return nil
 	}
-	root, err := os.OpenRoot(dir)
+	// OpenSubdir checks that the opened folder is the one just inspected, so a
+	// swap for a link in between is refused.
+	media, err := data.OpenSubdir("media", false)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
-	// OpenRoot follows a link, so the folder could have been swapped since
-	// the Lstat above; only the same folder is swept.
-	opened, err := root.Stat(".")
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(info, opened) {
-		return errNotDir
-	}
+	defer func() { _ = media.Close() }()
+	root := media.Raw()
 	d, err := root.Open(".")
 	if err != nil {
 		return err

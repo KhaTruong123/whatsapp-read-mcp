@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/render"
 )
 
 // BackgroundAgent is the launchd agent that wipe stops and removes.
@@ -43,19 +44,6 @@ type WipeDeps struct {
 	AgentLabel  string
 	PlistPath   string
 	Route       RouteStep
-}
-
-// NewWipeDeps fills the production safety fields: the expected folder is the
-// default data directory under ~/Library/Application Support.
-func NewWipeDeps(io IO, agent BackgroundAgent, label, plistPath string, route RouteStep) (WipeDeps, error) {
-	def, err := datadir.Default()
-	if err != nil {
-		return WipeDeps{}, err
-	}
-	return WipeDeps{
-		IO: io, Dir: def, ExpectedDir: def, SupportRoot: filepath.Dir(def.Path()),
-		Agent: agent, AgentLabel: label, PlistPath: plistPath, Route: route,
-	}, nil
 }
 
 // checkDeletable refuses any folder that is not the expected data directory.
@@ -103,14 +91,14 @@ func describeDir(path string) []string {
 				}
 				return nil
 			})
-			lines = append(lines, fmt.Sprintf("  %s/  (%d files, %d bytes)", e.Name(), files, bytes))
+			lines = append(lines, fmt.Sprintf("  %s/  (%d files, %d bytes)", render.VisibleLine(e.Name()), files, bytes))
 			continue
 		}
 		size := int64(0)
 		if info, err := e.Info(); err == nil {
 			size = info.Size()
 		}
-		lines = append(lines, fmt.Sprintf("  %s  (%d bytes)", e.Name(), size))
+		lines = append(lines, fmt.Sprintf("  %s  (%d bytes)", render.VisibleLine(e.Name()), size))
 	}
 	sort.Strings(lines)
 	if len(lines) == 0 {

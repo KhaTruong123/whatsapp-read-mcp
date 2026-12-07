@@ -52,34 +52,41 @@ func (d Dir) AllowlistFile() string { return d.Join("allowlist.json") }
 func (d Dir) LogFile(binary string) string { return d.Join(filepath.Join("logs", binary+".log")) }
 
 // Ensure creates the directory (and its logs folder) with mode 0700 and
-// tightens any existing directory that is wider. A data folder that is a
-// symbolic link is refused: a link could point it at a place other users can reach.
+// tightens any existing directory that is wider. A data folder or a logs
+// folder that is a symbolic link is refused, and nothing is changed behind it:
+// a link could point the helper at a place other users can reach.
 func (d Dir) Ensure() error {
 	if info, err := os.Lstat(d.path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return ErrSymlink
 	}
-	for _, p := range []string{d.path, d.Join("logs")} {
-		if err := os.MkdirAll(p, dirMode); err != nil {
-			return fmt.Errorf("create data directory: %w", err)
-		}
-		if err := os.Chmod(p, dirMode); err != nil {
-			return fmt.Errorf("restrict data directory: %w", err)
-		}
+	if err := os.MkdirAll(d.path, dirMode); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
 	}
-	return nil
+	root, err := d.OpenRoot()
+	if err != nil {
+		return fmt.Errorf("open data directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.r.Chmod(".", dirMode); err != nil {
+		return fmt.Errorf("restrict data directory: %w", err)
+	}
+	logs, err := root.OpenSubdir("logs", true)
+	if err != nil {
+		return fmt.Errorf("open logs folder: %w", err)
+	}
+	return logs.Close()
 }
 
 // CreateFile opens a file and sets mode 0600 afterwards, so the result does
-// not depend on the process umask. Every file in the data directory is
-// opened through this helper.
+// not depend on the process umask. It follows no link and refuses a file with
+// more than one hard link. Files in the data directory are opened through a
+// Root; this form is for a single file whose folder is not the data folder.
 func CreateFile(path string, flag int) (*os.File, error) {
-	f, err := os.OpenFile(path, flag, fileMode) // #nosec G304 -- paths come from Dir, not from users
+	dir, name := filepath.Split(path)
+	root, err := openRootAt(filepath.Clean(dir))
 	if err != nil {
 		return nil, err
 	}
-	if err := f.Chmod(fileMode); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return f, nil
+	defer func() { _ = root.Close() }()
+	return root.OpenFile(name, flag)
 }

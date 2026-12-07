@@ -85,3 +85,44 @@ func TestLoadRejectsMalformedAndWidePermissions(t *testing.T) {
 		t.Fatalf("wide permissions: err = %v", err)
 	}
 }
+
+func TestLoadRefusesSymlinkedFile(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real.json")
+	if err := allowlist.Save(real, sample()); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "allowlist.json")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allowlist.Load(link); !errors.Is(err, allowlist.ErrUnreadable) {
+		t.Fatalf("symlink: err = %v", err)
+	}
+}
+
+func TestLoadRefusesHardLinkedFile(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real.json")
+	if err := allowlist.Save(real, sample()); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "allowlist.json")
+	if err := os.Link(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allowlist.Load(link); !errors.Is(err, allowlist.ErrUnreadable) {
+		t.Fatalf("hard link: err = %v", err)
+	}
+}
+
+func TestLoadRefusesDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "allowlist.json")
+	if err := os.Symlink(filepath.Join(dir, "missing.json"), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allowlist.Load(link); !errors.Is(err, allowlist.ErrUnreadable) {
+		t.Fatalf("dangling symlink: err = %v", err)
+	}
+}

@@ -28,3 +28,11 @@ func SourceTempStore(path string) (int, error) {
 	err = src.tx.QueryRow(`PRAGMA temp_store`).Scan(&v)
 	return v, err
 }
+
+// SetAfterMediaDirOpen runs f after a copy has opened the media folder and
+// before it writes anything. The returned func restores the previous hook.
+func SetAfterMediaDirOpen(f func()) (restore func()) {
+	old := afterMediaDirOpen
+	afterMediaDirOpen = f
+	return func() { afterMediaDirOpen = old }
+}

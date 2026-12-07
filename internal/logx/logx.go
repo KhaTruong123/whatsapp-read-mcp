@@ -116,9 +116,21 @@ type Logger struct {
 func New(w io.Writer) *Logger { return &Logger{w: w} }
 
 // OpenFile logs to logs/<binary>.log in the data directory, mode 0600,
-// truncating the file when it reaches MaxFileBytes.
+// truncating the file when it reaches MaxFileBytes. It follows no link: a link
+// or a hard linked file in place of the log folder or the log file is refused,
+// and the file it pointed at is not touched.
 func OpenFile(dir datadir.Dir, binary Binary) (*Logger, error) {
-	f, err := datadir.CreateFile(dir.LogFile(string(binary)), os.O_WRONLY|os.O_APPEND|os.O_CREATE)
+	root, err := dir.OpenRoot()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	logs, err := root.OpenSubdir("logs", true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = logs.Close() }()
+	f, err := logs.OpenFile(string(binary)+".log", os.O_WRONLY|os.O_APPEND|os.O_CREATE)
 	if err != nil {
 		return nil, err
 	}

@@ -12,8 +12,8 @@ import (
 // lockRun takes an exclusive lock on <data dir>/sync.lock so two sync runs
 // never overlap. The kernel drops the lock when the process exits, so a crash
 // leaves nothing to clean up. A held lock returns ErrSyncRunning.
-func lockRun(dir datadir.Dir) (unlock func(), err error) {
-	f, err := datadir.CreateFile(dir.Join("sync.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW)
+func lockRun(root *datadir.Root) (unlock func(), err error) {
+	f, err := root.OpenFile("sync.lock", os.O_RDWR|os.O_CREATE)
 	if err != nil {
 		return nil, ErrStore
 	}
@@ -30,12 +30,8 @@ func lockRun(dir datadir.Dir) (unlock func(), err error) {
 // removeLeftoverSnapshots deletes the snapshot-* folders that older builds
 // copied the source into. Deletion goes through an os.Root on the data folder,
 // so a link inside or in place of such a folder is removed, never followed.
-func removeLeftoverSnapshots(dir string) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return
-	}
-	defer func() { _ = root.Close() }()
+func removeLeftoverSnapshots(data *datadir.Root) {
+	root := data.Raw()
 	d, err := root.Open(".")
 	if err != nil {
 		return

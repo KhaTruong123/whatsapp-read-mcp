@@ -151,3 +151,13 @@ func TestLongSenderNameIsCapped(t *testing.T) {
 		t.Fatalf("hidden-character sender not capped, output is %d bytes", len(out))
 	}
 }
+
+func TestVisibleLineAlsoShowsNewlineAndTab(t *testing.T) {
+	got := render.VisibleLine("a\nb\tc\x1bd")
+	if got != "a[U+000A]b[U+0009]c[U+001B]d" {
+		t.Fatalf("VisibleLine = %q", got)
+	}
+	if render.VisibleLine("plain text") != "plain text" {
+		t.Fatal("plain text changed")
+	}
+}

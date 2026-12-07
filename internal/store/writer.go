@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
@@ -102,14 +102,24 @@ func (w *Writer) RollbackStage() {
 
 // OpenWriter creates messages.db (mode 0600) if needed and applies the schema.
 // The journal mode is DELETE so a read-only reader can open the file at any time.
+// The file and its -journal, -wal and -shm siblings must not be links.
 func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
-	f, err := datadir.CreateFile(path, os.O_RDWR|os.O_CREATE)
+	root, err := datadir.OpenRootAt(filepath.Dir(path))
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	_ = f.Close()
+	defer func() { _ = root.Close() }()
+	return OpenWriterIn(root, filepath.Base(path), log)
+}
 
+// OpenWriterIn is OpenWriter for a file inside an opened data folder.
+func OpenWriterIn(root *datadir.Root, name string, log *logx.Logger) (*Writer, error) {
+	path, err := prepareSQLiteFile(root, name)
+	if err != nil {
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
 	db, err := openDB(dsn(path, false, url.Values{"_pragma": {"journal_mode(DELETE)"}}, 5000))
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))

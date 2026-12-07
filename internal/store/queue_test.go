@@ -109,8 +109,8 @@ func TestOpenQueueUpgradesOldFileAndKeepsRows(t *testing.T) {
 	if req.Matches("any", "any") {
 		t.Fatal("a row without identity matched a message")
 	}
-	if _, err := os.Stat(path + ".pre-identity.bak"); err != nil {
-		t.Fatalf("no backup of the old queue: %v", err)
+	if _, err := os.Stat(path + ".pre-identity.bak"); err == nil {
+		t.Fatal("the upgrade copied the queue file to a backup")
 	}
 	if err := q.Enqueue(5, "chat-a", "src-a"); err != nil {
 		t.Fatal(err)

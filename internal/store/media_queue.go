@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
@@ -33,14 +33,21 @@ type Queue struct {
 }
 
 // OpenQueue creates media-queue.db (mode 0600) if needed and applies the schema.
+// The file and its -journal, -wal and -shm siblings must not be links.
 func OpenQueue(path string, log *logx.Logger) (*Queue, error) {
-	f, err := datadir.CreateFile(path, os.O_RDWR|os.O_CREATE)
+	root, err := datadir.OpenRootAt(filepath.Dir(path))
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	_ = f.Close()
-	if err := backupLegacyQueue(path); err != nil {
+	defer func() { _ = root.Close() }()
+	return OpenQueueIn(root, filepath.Base(path), log)
+}
+
+// OpenQueueIn is OpenQueue for a file inside an opened data folder.
+func OpenQueueIn(root *datadir.Root, name string, log *logx.Logger) (*Queue, error) {
+	path, err := prepareSQLiteFile(root, name)
+	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
@@ -168,41 +175,6 @@ func (q *Queue) Result(messageID int64) (req Request, ok bool, err error) {
 		return Request{}, false, ErrStoreQuery
 	}
 	return Request{Status: Status(s), FileRel: rel.String, ChatJID: chat.String, SourceID: src.String}, true, nil
-}
-
-// backupLegacyQueue copies a queue file written before requests carried a
-// message identity, so the upgrade can be undone. It does nothing for a new,
-// empty or already upgraded file.
-func backupLegacyQueue(path string) error {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() == 0 {
-		return err
-	}
-	db, err := openDB(dsn(path, true, nil, 5000))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	var tables, identity int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='requests'`).Scan(&tables); err != nil || tables == 0 {
-		return err
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('requests') WHERE name='source_id'`).Scan(&identity); err != nil || identity > 0 {
-		return err
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // path is the queue file this process opens
-	if err != nil {
-		return err
-	}
-	f, err := datadir.CreateFile(path+".pre-identity.bak", os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 // migrateQueue creates the schema and adds the message identity columns to a

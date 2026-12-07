@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/allowlist"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/render"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
 
@@ -93,7 +94,7 @@ func AllowAdd(d AllowDeps, words string) int {
 	}
 	zone := d.zone()
 	for i, m := range matches {
-		sayf(out, "%2d. %s (%s, last message %s)\n", i+1, m.Name, m.Kind, formatDate(m.LastMessageAt, zone))
+		sayf(out, "%2d. %s (%s, last message %s)\n", i+1, render.VisibleLine(m.Name), m.Kind, formatDate(m.LastMessageAt, zone))
 	}
 	p := newPrompter(d.IO)
 	answer, _ := p.ask("Type the number of the chat to allow (anything else cancels): ")
@@ -109,7 +110,7 @@ func AllowAdd(d AllowDeps, words string) int {
 			return ExitOK
 		}
 	}
-	sayf(out, "Claude will be able to read every message in %q (%s).\n", chosen.Name, chosen.JID)
+	sayf(out, "Claude will be able to read every message in %q (%s).\n", render.VisibleLine(chosen.Name), render.VisibleLine(chosen.JID))
 	if !p.confirm(WordAllow) {
 		say(out, "Cancelled. Nothing was changed.")
 		return ExitAborted
@@ -154,7 +155,7 @@ func AllowRemove(d AllowDeps, words string) int {
 		return ExitFailed
 	}
 	for n, i := range idxs {
-		sayf(out, "%2d. %s\n", n+1, list.Chats[i].Label)
+		sayf(out, "%2d. %s\n", n+1, render.VisibleLine(list.Chats[i].Label))
 	}
 	p := newPrompter(d.IO)
 	answer, _ := p.ask("Type the number of the chat to remove (anything else cancels): ")
@@ -165,7 +166,7 @@ func AllowRemove(d AllowDeps, words string) int {
 	}
 	at := idxs[pick]
 	chosen := list.Chats[at]
-	sayf(out, "Claude will no longer be able to read %q (%s).\n", chosen.Label, chosen.JID)
+	sayf(out, "Claude will no longer be able to read %q (%s).\n", render.VisibleLine(chosen.Label), render.VisibleLine(chosen.JID))
 	if !p.confirm(WordAllow) {
 		say(out, "Cancelled. Nothing was changed.")
 		return ExitAborted
@@ -195,7 +196,7 @@ func AllowList(d AllowDeps) int {
 		return ExitOK
 	}
 	for _, e := range list.Chats {
-		sayf(out, "%s\t%s\t%s\n", e.Label, e.JID, e.AddedAt)
+		sayf(out, "%s\t%s\t%s\n", render.VisibleLine(e.Label), render.VisibleLine(e.JID), render.VisibleLine(e.AddedAt))
 	}
 	return ExitOK
 }

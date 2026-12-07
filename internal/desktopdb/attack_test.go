@@ -1,0 +1,245 @@
+package desktopdb_test
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"testing"
+
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
+)
+
+// victimFile is a synthetic stand-in for a protected file elsewhere on the
+// disk. check fails the test when its bytes, mode or neighbours changed.
+type victimFile struct {
+	path string
+	data []byte
+	mode os.FileMode
+}
+
+func newVictimFile(t *testing.T) *victimFile {
+	t.Helper()
+	v := &victimFile{path: filepath.Join(t.TempDir(), "protected.bin"), data: []byte("synthetic protected bytes"), mode: 0o644}
+	if err := os.WriteFile(v.path, v.data, v.mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(v.path, v.mode); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func (v *victimFile) check(t *testing.T) {
+	t.Helper()
+	got, err := os.ReadFile(v.path)
+	if err != nil || !bytes.Equal(got, v.data) {
+		t.Fatalf("the linked file changed: %q %v", got, err)
+	}
+	info, err := os.Stat(v.path)
+	if err != nil || info.Mode().Perm() != v.mode {
+		t.Fatalf("the linked file mode changed: %v %v", info, err)
+	}
+}
+
+// victimDir is a synthetic folder outside the data folder.
+type victimDir struct {
+	path string
+	mode os.FileMode
+}
+
+func newVictimDir(t *testing.T) *victimDir {
+	t.Helper()
+	v := &victimDir{path: filepath.Join(t.TempDir(), "protected-dir"), mode: 0o755}
+	if err := os.Mkdir(v.path, v.mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(v.path, v.mode); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func (v *victimDir) names(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(v.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (v *victimDir) check(t *testing.T, before []string) {
+	t.Helper()
+	info, err := os.Stat(v.path)
+	if err != nil || info.Mode().Perm() != v.mode {
+		t.Fatalf("the linked folder mode changed: %v %v", info, err)
+	}
+	after := v.names(t)
+	if len(after) != len(before) {
+		t.Fatalf("the linked folder gained or lost entries: before %v after %v", before, after)
+	}
+}
+
+func attackEnv(t *testing.T) *env {
+	t.Helper()
+	src := twoChats(t, sourceOpts{})
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	return e
+}
+
+func requireStoreError(t *testing.T, e *env) {
+	t.Helper()
+	res, err := e.run()
+	if !errors.Is(err, desktopdb.ErrStore) || res.State != desktopdb.StateStoreError {
+		t.Fatalf("run = state %q err %v, want a store error", res.State, err)
+	}
+}
+
+func TestSymlinkInPlaceOfSQLiteFileIsRefusedAndTargetUntouched(t *testing.T) {
+	for _, name := range []string{
+		"messages.db", "messages.db-journal", "messages.db-wal", "messages.db-shm",
+		"media-queue.db", "media-queue.db-journal", "media-queue.db-wal", "media-queue.db-shm",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := attackEnv(t)
+			v := newVictimFile(t)
+			if err := os.Symlink(v.path, e.Dir.Join(name)); err != nil {
+				t.Fatal(err)
+			}
+			requireStoreError(t, e)
+			v.check(t)
+		})
+	}
+}
+
+func TestHardLinkInPlaceOfSQLiteFileIsRefusedAndTargetUntouched(t *testing.T) {
+	for _, name := range []string{"messages.db", "messages.db-journal", "media-queue.db", "media-queue.db-journal"} {
+		t.Run(name, func(t *testing.T) {
+			e := attackEnv(t)
+			v := newVictimFile(t)
+			if err := os.Link(v.path, e.Dir.Join(name)); err != nil {
+				t.Fatal(err)
+			}
+			requireStoreError(t, e)
+			v.check(t)
+		})
+	}
+}
+
+func TestSymlinkedQueueIsNotCopiedIntoDataFolder(t *testing.T) {
+	e := attackEnv(t)
+	v := newVictimFile(t)
+	if err := os.Symlink(v.path, e.Dir.MediaQueueDB()); err != nil {
+		t.Fatal(err)
+	}
+	requireStoreError(t, e)
+	entries, err := os.ReadDir(e.Dir.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, en := range entries {
+		if en.Name() == "media-queue.db.pre-identity.bak" {
+			t.Fatal("the data folder holds a copy of the link target")
+		}
+	}
+	v.check(t)
+}
+
+func TestSymlinkedLogsFolderIsRefusedAndTargetUntouched(t *testing.T) {
+	e := attackEnv(t)
+	v := newVictimDir(t)
+	before := v.names(t)
+	if err := os.RemoveAll(e.Dir.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(v.path, e.Dir.Join("logs")); err != nil {
+		t.Fatal(err)
+	}
+	requireStoreError(t, e)
+	v.check(t, before)
+}
+
+func TestSymlinkedLockFileIsRefusedAndTargetUntouched(t *testing.T) {
+	e := attackEnv(t)
+	v := newVictimFile(t)
+	if err := os.Symlink(v.path, e.Dir.Join("sync.lock")); err != nil {
+		t.Fatal(err)
+	}
+	requireStoreError(t, e)
+	v.check(t)
+}
+
+func TestHardLinkedLockFileIsRefusedAndTargetUntouched(t *testing.T) {
+	e := attackEnv(t)
+	v := newVictimFile(t)
+	if err := os.Link(v.path, e.Dir.Join("sync.lock")); err != nil {
+		t.Fatal(err)
+	}
+	requireStoreError(t, e)
+	v.check(t)
+}
+
+func TestSymlinkedMediaFolderReceivesNoCopy(t *testing.T) {
+	src, sid := mediaSource(t, "holiday.jpg", "chats/a/holiday.jpg")
+	src.file("chats/a/holiday.jpg", []byte("synthetic-bytes"))
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+	v := newVictimDir(t)
+	before := v.names(t)
+	if err := os.Symlink(v.path, e.Dir.Join("media")); err != nil {
+		t.Fatal(err)
+	}
+	request(t, e, allowedJID, sid)
+	v.check(t, before)
+}
+
+func TestMediaFolderSwappedForLinkMidCopyReceivesNoWrite(t *testing.T) {
+	src, sid := mediaSource(t, "holiday.jpg", "chats/a/holiday.jpg")
+	src.file("chats/a/holiday.jpg", []byte("synthetic-bytes"))
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+	v := newVictimDir(t)
+	before := v.names(t)
+	swapped := false
+	restore := desktopdb.SetAfterMediaDirOpen(func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		media := e.Dir.Join("media")
+		if err := os.Rename(media, media+".moved"); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := os.Symlink(v.path, media); err != nil {
+			t.Error(err)
+		}
+	})
+	defer restore()
+	id := e.messageID(allowedJID, sid)
+	if err := e.queue().Enqueue(id, allowedJID, sid); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun()
+	if !swapped {
+		t.Fatal("the swap hook never ran")
+	}
+	v.check(t, before)
+	moved, err := os.ReadDir(e.Dir.Join("media.moved"))
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("the copy did not stay in the folder that was opened: %v %v", moved, err)
+	}
+}

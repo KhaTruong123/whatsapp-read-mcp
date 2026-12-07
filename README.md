@@ -36,6 +36,8 @@ macOS protects WhatsApp's data. Grant access to this one binary only:
 
 Do not add Terminal or any other program.
 
+`make build` signs both binaries ad hoc with the hardened runtime (`codesign -s - -o runtime`). The hardened runtime stops another program from injecting code into the helper through `DYLD_INSERT_LIBRARIES`, and the helper holds Full Disk Access. Signing changes the binary's code identity, so grant Full Disk Access after the final build, not before. Run `codesign -dv bin/wa-desktop-sync` and look for `runtime` in the flags if you want to check.
+
 After a rebuild the binary's ad-hoc signature can change, and the grant then stops matching. `status` shows `no_full_disk_access`. The fix is to remove `wa-desktop-sync` from the list and add it again. `make build` replaces `bin/wa-desktop-sync` only when its content changed, so an unchanged build keeps the grant.
 
 ### What wipe does and does not do

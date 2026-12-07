@@ -55,7 +55,6 @@ func TestPlistKeepAlive(t *testing.T) {
 		"<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>",
 		"<key>ProcessType</key>\n\t<string>Background</string>",
 		"<key>GOMEMLIMIT</key>\n\t\t<string>90MiB</string>",
-		"/data/test dir &amp; more/logs/launchd.log",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("bridge plist lacks %q", want)
@@ -180,5 +179,19 @@ func TestBootoutFailureIsReported(t *testing.T) {
 	a, _ := newAgent(t, ctl)
 	if err := a.Bootout(); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestPlistHasNoLogPaths(t *testing.T) {
+	for _, route := range []Route{RouteBridge, RouteDesktopSync} {
+		raw, err := Render(spec(route))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, banned := range []string{"StandardOutPath", "StandardErrorPath", "launchd.log"} {
+			if strings.Contains(string(raw), banned) {
+				t.Errorf("route %v plist holds %q: launchd would open a path inside the data folder with its own rights", route, banned)
+			}
+		}
 	}
 }

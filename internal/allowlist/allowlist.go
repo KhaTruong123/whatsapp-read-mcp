@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -27,22 +28,31 @@ type List struct {
 	Chats   []Entry `json:"chats"`
 }
 
-// Load reads the allowlist. A missing file is an empty list.
+// Load reads the allowlist. A missing file is an empty list. A link in place
+// of the file, or a file with more than one hard link, is never followed: the
+// file is opened without following links and every check runs on the open
+// handle.
 func Load(path string) (List, error) {
-	info, err := os.Stat(path)
+	linfo, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return List{Version: 1}, nil
 	}
+	if err != nil || !linfo.Mode().IsRegular() {
+		return List{}, ErrUnreadable
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- path is the allowlist location chosen by the caller
 	if err != nil {
 		return List{}, ErrUnreadable
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !os.SameFile(linfo, info) {
 		return List{}, ErrUnreadable
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() || st.Nlink != 1 {
 		return List{}, ErrUnreadable
 	}
-	raw, err := os.ReadFile(path) // #nosec G304 -- path is the allowlist location chosen by the caller
+	raw, err := io.ReadAll(f)
 	if err != nil {
 		return List{}, ErrUnreadable
 	}

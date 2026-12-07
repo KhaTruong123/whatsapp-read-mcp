@@ -69,9 +69,6 @@ func (s Spec) subcommand() string {
 	return "sync"
 }
 
-// LogPath is where launchd sends stdout and stderr.
-func (s Spec) LogPath() string { return filepath.Join(s.DataDir, "logs", "launchd.log") }
-
 // Render returns the plist XML.
 func Render(s Spec) ([]byte, error) {
 	if err := s.validate(); err != nil {
@@ -125,12 +122,6 @@ func Render(s Spec) ([]byte, error) {
 		return nil, err
 	}
 	b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>GOMEMLIMIT</key>\n\t\t<string>" + MemoryLimit + "</string>\n\t</dict>\n")
-	if err := str("StandardOutPath", s.LogPath()); err != nil {
-		return nil, err
-	}
-	if err := str("StandardErrorPath", s.LogPath()); err != nil {
-		return nil, err
-	}
 	b.WriteString("</dict>\n</plist>\n")
 	if strings.Contains(b.String(), "\x00") {
 		return nil, errors.New("launchd: invalid character in plist")
