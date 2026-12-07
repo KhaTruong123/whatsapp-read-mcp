@@ -138,3 +138,16 @@ func TestLongMessageTruncatedWithNote(t *testing.T) {
 		t.Fatal("a message at the limit must not be cut")
 	}
 }
+
+func TestLongSenderNameIsCapped(t *testing.T) {
+	m := sample("hi")
+	m.Sender = strings.Repeat("N", 5000)
+	out := render.WrapMessage(m)
+	if len(out) > 1000 || !strings.Contains(out, "[truncated]") {
+		t.Fatalf("sender not capped, output is %d bytes", len(out))
+	}
+	m.Sender = strings.Repeat("\u200b", 5000)
+	if out := render.WrapMessage(m); len(out) > 2000 {
+		t.Fatalf("hidden-character sender not capped, output is %d bytes", len(out))
+	}
+}

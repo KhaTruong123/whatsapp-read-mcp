@@ -56,6 +56,7 @@ type ChatSummary struct {
 type MediaInfo struct {
 	MessageID int64
 	ChatJID   string
+	SourceID  string
 	Kind      string
 	FileName  string
 	HasMedia  bool
@@ -271,8 +272,8 @@ func (r *Reader) MediaInfo(scopes access.ScopeSet, messageID int64) (MediaInfo, 
 	args := append([]any{messageID}, jidArgs(jids)...)
 	var m MediaInfo
 	var hasMedia int
-	err := r.conn.QueryRowContext(context.Background(), `SELECT id, chat_jid, kind, COALESCE(file_name,''), has_media FROM messages
-		WHERE id = ? AND chat_jid IN (`+placeholders(len(jids))+`)`, args...).Scan(&m.MessageID, &m.ChatJID, &m.Kind, &m.FileName, &hasMedia)
+	err := r.conn.QueryRowContext(context.Background(), `SELECT id, chat_jid, source_id, kind, COALESCE(file_name,''), has_media FROM messages
+		WHERE id = ? AND chat_jid IN (`+placeholders(len(jids))+`)`, args...).Scan(&m.MessageID, &m.ChatJID, &m.SourceID, &m.Kind, &m.FileName, &hasMedia)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.log.Event(logx.EventMediaInfo, logx.Code(logx.CodeMediaNotAvailable))
 		return MediaInfo{}, ErrMediaNotAvailable

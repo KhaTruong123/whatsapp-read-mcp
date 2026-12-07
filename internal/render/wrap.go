@@ -11,6 +11,10 @@ const (
 	MaxMessageChars = 4000
 	// TagName is the element that wraps every message.
 	TagName = "whatsapp_message_untrusted"
+	// PathTagName is the element that wraps a media file path.
+	PathTagName = "whatsapp_media_path_untrusted"
+	// MaxSenderChars is how many characters of a sender name are kept.
+	MaxSenderChars = 100
 )
 
 // Message is one message ready to wrap. Every field except FromMe is untrusted
@@ -61,7 +65,28 @@ func senderName(m Message) string {
 	if strings.EqualFold(strings.TrimSpace(m.Sender), "me") {
 		return "[sender named me]"
 	}
-	return m.Sender
+	return capChars(Visible(m.Sender), MaxSenderChars)
+}
+
+// capChars cuts s to n characters and marks the cut.
+func capChars(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	i := 0
+	for pos := range s {
+		if i == n {
+			return s[:pos] + "[truncated]"
+		}
+		i++
+	}
+	return s
+}
+
+// WrapPath renders a media file path inside its own untrusted element, because
+// the file name comes from the sender.
+func WrapPath(path string) string {
+	return fmt.Sprintf("<%s>%s</%s>", PathTagName, EscapeText(SafeText(path)), PathTagName)
 }
 
 // WrapMessage renders one message inside the untrusted element.

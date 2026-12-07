@@ -63,7 +63,9 @@ CREATE TABLE IF NOT EXISTS requests (
   status TEXT CHECK(status IN ('queued','working','done','failed','unavailable')),
   file_rel TEXT,
   error_code TEXT,
-  updated_at INTEGER
+  updated_at INTEGER,
+  chat_jid TEXT,
+  source_id TEXT
 );`
 
 // dsn builds a file: URI with the given pragmas applied to every pooled connection.
