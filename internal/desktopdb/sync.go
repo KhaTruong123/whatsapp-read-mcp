@@ -13,6 +13,9 @@ import (
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
 
+// afterSourceOpen is a test seam; it runs while the source is open.
+var afterSourceOpen = func() {}
+
 // rereadWindow is how far back every run re-reads, to pick up edits and deletions.
 const rereadWindow = 7 * 24 * time.Hour
 
@@ -65,6 +68,12 @@ func Run(cfg Config) (Result, error) {
 	if err := cfg.Dir.Ensure(); err != nil {
 		return fail(nil, ErrStore)
 	}
+	unlock, err := lockRun(cfg.Dir)
+	if err != nil {
+		return fail(nil, err)
+	}
+	defer unlock()
+	removeLeftoverSnapshots(cfg.Dir.Path())
 	w, err := store.OpenWriter(cfg.Dir.MessagesDB(), cfg.Log)
 	if err != nil {
 		return fail(nil, ErrStore)
@@ -90,12 +99,13 @@ func Run(cfg Config) (Result, error) {
 	}
 	res.Deleted = deleted
 
-	src, err := openSource(cfg.SourcePath, cfg.Dir.Path())
+	src, err := openSource(cfg.SourcePath)
 	if err != nil {
 		return fail(w, err)
 	}
 	defer src.close()
-	schema, err := readSchema(src.db)
+	afterSourceOpen()
+	schema, err := readSchema(src.tx)
 	if err != nil {
 		return fail(w, classifyQuery(err))
 	}
@@ -142,6 +152,9 @@ func Run(cfg Config) (Result, error) {
 		res.Revoked += revoked
 		cfg.Log.Event(logx.EventSyncChat, logx.Count(logx.KeyCopied, copied), logx.Count(logx.KeyRevoked, revoked))
 	}
+	if src.changed() {
+		return fail(w, ErrSourceBusy)
+	}
 
 	done, failed, err := serveMedia(cfg, w, q, schemaRoot(cfg))
 	res.MediaDone, res.MediaFailed = done, failed
@@ -171,6 +184,8 @@ func codeOf(state string) logx.ErrCode {
 		return logx.CodeAllowlistUnreadable
 	case StateStoreError:
 		return logx.CodeWriteFailed
+	case StateSyncRunning:
+		return logx.CodeSyncRunning
 	}
 	return logx.CodeQueryFailed
 }

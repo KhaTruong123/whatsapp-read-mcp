@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io"
 	"io/fs"
+	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
@@ -25,6 +24,7 @@ const (
 	StateSourceUnreadable = "source_unreadable"
 	StateAllowlistBad     = "allowlist_unreadable"
 	StateStoreError       = "store_error"
+	StateSyncRunning      = "sync_running"
 )
 
 // Errors a sync run returns for every state except ok.
@@ -36,117 +36,106 @@ var (
 	ErrSourceUnreadable = errors.New("desktopdb: source unreadable")
 	ErrAllowlistBad     = errors.New("desktopdb: allowlist unreadable")
 	ErrStore            = errors.New("desktopdb: store failed")
+	ErrSyncRunning      = errors.New("desktopdb: another sync is running")
 )
 
 const busyMillis = 5000
 
-// sourceDB is a private snapshot of the WhatsApp Desktop database, opened
-// read-only. The live files in the app's container are only ever read.
+// sourceDB is the WhatsApp Desktop database, opened read-only in place. No
+// copy of it is ever written: a copy would hold every chat, allowlisted or not,
+// in a folder any process of the same user can read.
 type sourceDB struct {
-	db  *sql.DB
-	dir string
+	db *sql.DB
+	// tx is one read transaction held for the whole run, so every query sees
+	// the same snapshot and paging ends even while the app keeps writing.
+	tx   *sql.Tx
+	path string
+	// unlocked is set when the file was opened without locks because it has no
+	// write-ahead log; before records the main file at open time so a change
+	// made while reading is detected.
+	unlocked bool
+	before   os.FileInfo
 }
 
-const snapshotPrefix = "snapshot-"
-
-// openSource copies the database and its write-ahead log files into a private
-// folder under parent, opens the copy and checks it. A torn copy fails the
-// check and is retried once. The copy is removed by close, and here on error.
-func openSource(path, parent string) (*sourceDB, error) {
+// openSource opens the live database without writing to any of its files.
+//
+//   - No -wal file: the app is closed or does not use a log. The file is opened
+//     with immutable=1, so SQLite takes no lock and creates no -wal or -shm.
+//   - -wal and -shm present: the app is running or was killed. The file is
+//     opened with mode=ro and readonly_shm=1, so SQLite maps the existing -shm
+//     read-only and never writes a read mark into it (plain mode=ro does).
+//   - -wal without -shm: SQLite would have to create -shm next to the source,
+//     so the run stops with ErrSourceBusy and keeps the old data.
+func openSource(path string) (*sourceDB, error) {
 	f, err := os.Open(path) // #nosec G304 -- the source path is fixed by the caller, never user input
 	if err != nil {
 		return nil, classifyOpen(err)
 	}
+	before, err := f.Stat()
 	_ = f.Close()
-	removeStaleSnapshots(parent)
-
-	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		s, err := snapshotOnce(path, parent)
-		if err == nil {
-			return s, nil
-		}
-		lastErr = err
-		if errors.Is(err, ErrNoFullDiskAccess) || errors.Is(err, ErrSourceNotFound) {
-			break
-		}
-	}
-	return nil, lastErr
-}
-
-func snapshotOnce(path, parent string) (*sourceDB, error) {
-	dir, err := os.MkdirTemp(parent, snapshotPrefix)
 	if err != nil {
 		return nil, ErrSourceUnreadable
 	}
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // 0700 is the private folder mode
-		_ = os.RemoveAll(dir)
-		return nil, ErrSourceUnreadable
-	}
-	dst := filepath.Join(dir, "ChatStorage.sqlite")
-	for i, suffix := range []string{"", "-wal", "-shm"} {
-		if err := copyPlain(path+suffix, dst+suffix); err != nil {
-			if i > 0 && errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			_ = os.RemoveAll(dir)
-			return nil, classifyOpen(err)
-		}
-	}
-	db, err := store.OpenReadOnly(dst, busyMillis)
+	hasWal, err := exists(path + "-wal")
 	if err != nil {
-		_ = os.RemoveAll(dir)
+		return nil, classifyOpen(err)
+	}
+	hasShm, err := exists(path + "-shm")
+	if err != nil {
+		return nil, classifyOpen(err)
+	}
+	extra := url.Values{}
+	switch {
+	case !hasWal:
+		extra.Set("immutable", "1")
+	case hasShm:
+		extra.Set("readonly_shm", "1")
+	default:
+		return nil, ErrSourceBusy
+	}
+	db, err := store.OpenReadOnlyWith(path, busyMillis, extra)
+	if err != nil {
 		return nil, classifyQuery(err)
 	}
 	db.SetMaxOpenConns(1)
-	var verdict string
-	if err := db.QueryRowContext(context.Background(), `PRAGMA quick_check`).Scan(&verdict); err != nil {
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
 		_ = db.Close()
-		_ = os.RemoveAll(dir)
 		return nil, classifyQuery(err)
 	}
-	if verdict != "ok" {
+	var n int
+	if err := tx.QueryRowContext(context.Background(), `SELECT count(*) FROM sqlite_schema`).Scan(&n); err != nil {
+		_ = tx.Rollback()
 		_ = db.Close()
-		_ = os.RemoveAll(dir)
-		return nil, ErrSourceUnreadable
+		return nil, classifyQuery(err)
 	}
-	return &sourceDB{db: db, dir: dir}, nil
+	return &sourceDB{db: db, tx: tx, path: path, unlocked: !hasWal, before: before}, nil
 }
 
-// copyPlain copies src to a new private file with plain read-only access to src.
-func copyPlain(src, dst string) error {
-	in, err := os.Open(src) // #nosec G304 -- fixed source path plus a fixed suffix
-	if err != nil {
-		return err
+func exists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
 	}
-	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- inside the private snapshot folder
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
+	return err == nil, err
 }
 
-// removeStaleSnapshots deletes copies a crashed run left behind.
-func removeStaleSnapshots(parent string) {
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		return
+// changed reports whether a file opened without locks was written while it
+// was read; the next run reads it again. A locked read is consistent by itself.
+func (s *sourceDB) changed() bool {
+	if !s.unlocked {
+		return false
 	}
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), snapshotPrefix) {
-			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
-		}
+	if ok, err := exists(s.path + "-wal"); err != nil || ok {
+		return true
 	}
+	now, err := os.Stat(s.path)
+	return err != nil || now.Size() != s.before.Size() || !now.ModTime().Equal(s.before.ModTime()) || !os.SameFile(now, s.before)
 }
 
 func (s *sourceDB) close() {
+	_ = s.tx.Rollback()
 	_ = s.db.Close()
-	_ = os.RemoveAll(s.dir)
 }
 
 func classifyOpen(err error) error {
@@ -165,7 +154,7 @@ func classifyQuery(err error) error {
 	var se *sqlite.Error
 	if errors.As(err, &se) {
 		switch se.Code() & 0xff {
-		case 5, 6: // SQLITE_BUSY, SQLITE_LOCKED
+		case 5, 6, 8, 15: // SQLITE_BUSY, SQLITE_LOCKED, SQLITE_READONLY (no usable read mark yet), SQLITE_PROTOCOL
 			return ErrSourceBusy
 		case 23: // SQLITE_AUTH
 			return ErrNoFullDiskAccess
@@ -191,6 +180,8 @@ func stateOf(err error) string {
 		return StateAllowlistBad
 	case errors.Is(err, ErrStore):
 		return StateStoreError
+	case errors.Is(err, ErrSyncRunning):
+		return StateSyncRunning
 	}
 	return StateSourceUnreadable
 }
@@ -204,7 +195,7 @@ type sourceChat struct {
 
 // chats lists every chat session with a JID and the time of its newest message.
 func (s *sourceDB) chats() ([]sourceChat, error) {
-	rows, err := s.db.QueryContext(context.Background(),
+	rows, err := s.tx.QueryContext(context.Background(),
 		`SELECT c.Z_PK, COALESCE(c.ZCONTACTJID,''), COALESCE(c.ZPARTNERNAME,''),
 		        (SELECT max(m.ZMESSAGEDATE) FROM ZWAMESSAGE m WHERE m.ZCHATSESSION = c.Z_PK)
 		   FROM ZWACHATSESSION c WHERE COALESCE(c.ZCONTACTJID,'') <> '' ORDER BY c.Z_PK`)

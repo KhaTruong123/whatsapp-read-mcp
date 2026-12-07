@@ -71,7 +71,7 @@ func messageSelect(s *schemaInfo) string {
 // are newer than the watermark or inside the re-read window, and the highest
 // Z_PK it saw.
 func (s *sourceDB) readPage(query string, chatPK, cursor, watermark int64, cutoff float64, jid string) (recs []store.Record, last int64, err error) {
-	rows, err := s.db.QueryContext(context.Background(), query, chatPK, cursor, watermark, cutoff)
+	rows, err := s.tx.QueryContext(context.Background(), query, chatPK, cursor, watermark, cutoff)
 	if err != nil {
 		return nil, 0, classifyQuery(err)
 	}

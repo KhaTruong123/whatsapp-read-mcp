@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
 
@@ -346,5 +347,65 @@ func TestSymlinkedMessageFolderIsNotCopiedFrom(t *testing.T) {
 	req := request(t, e, allowedJID, sid)
 	if req.Status == store.StatusDone || len(e.mediaFiles()) != 0 {
 		t.Fatalf("request = %+v files = %v", req, e.mediaFiles())
+	}
+}
+
+func TestSweepDeletesThroughOpenFolderWhenMediaIsSwappedForLink(t *testing.T) {
+	src, _ := mediaSource(t, "a.jpg", "chats/a/a.jpg")
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+
+	media := e.Dir.Join("media")
+	if err := os.MkdirAll(media, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	victim := t.TempDir()
+	for _, name := range []string{"stray.txt", "ChatStorage.sqlite"} {
+		if err := os.WriteFile(filepath.Join(media, name), []byte("stray"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(victim, name), []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(media, "folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(victim, "folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(victim, "folder", "inner.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved := e.Dir.Join("media-moved")
+	swapped := false
+	restore := desktopdb.SetBeforeSweepDelete(func() {
+		if swapped {
+			return
+		}
+		swapped = true
+		if err := os.Rename(media, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, media); err != nil {
+			t.Fatal(err)
+		}
+	})
+	defer restore()
+	_, _ = e.run()
+	if !swapped {
+		t.Fatal("the sweep hook did not run")
+	}
+	for _, rel := range []string{"stray.txt", "ChatStorage.sqlite", filepath.Join("folder", "inner.txt")} {
+		if data, err := os.ReadFile(filepath.Join(victim, rel)); err != nil || string(data) != "keep" { //nolint:gosec // test temp directory
+			t.Fatalf("%s behind the swapped link was removed: %v", rel, err)
+		}
+	}
+	for _, name := range []string{"stray.txt", "ChatStorage.sqlite", "folder"} {
+		if _, err := os.Lstat(filepath.Join(moved, name)); err == nil {
+			t.Fatalf("%s in the folder that was listed was not removed", name)
+		}
 	}
 }

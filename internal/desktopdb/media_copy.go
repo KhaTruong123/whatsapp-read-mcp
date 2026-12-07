@@ -219,11 +219,18 @@ func safeFileName(title, ref string) string {
 	return name
 }
 
+// beforeSweepDelete is a test seam between listing and deleting.
+var beforeSweepDelete = func() {}
+
 var mediaNamePattern = regexp.MustCompile(`^([0-9]+)-[A-Za-z0-9._-]+$`)
 
 // sweepMedia removes every entry of the media folder that does not belong to
 // a message of an allowlisted chat: files of removed chats, files with an
 // unexpected name and half-written copies. A missing folder is fine.
+//
+// The folder is opened once as an os.Root and every delete goes through that
+// handle, so swapping the folder for a link after it was opened cannot point a
+// delete anywhere else.
 func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -240,7 +247,21 @@ func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 		}
 		return nil
 	}
-	d, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- the media folder inside the data folder
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	// OpenRoot follows a link, so the folder could have been swapped since
+	// the Lstat above; only the same folder is swept.
+	opened, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return errNotDir
+	}
+	d, err := root.Open(".")
 	if err != nil {
 		return err
 	}
@@ -249,6 +270,7 @@ func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 	if err != nil {
 		return err
 	}
+	beforeSweepDelete()
 	for _, e := range entries {
 		keep := false
 		if m := mediaNamePattern.FindStringSubmatch(e.Name()); m != nil && e.Type().IsRegular() {
@@ -259,8 +281,8 @@ func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 		if keep {
 			continue
 		}
-		// RemoveAll unlinks a symlink entry itself and does not follow it.
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+		// Root.RemoveAll unlinks a link entry itself and never leaves the root.
+		if err := root.RemoveAll(e.Name()); err != nil {
 			return fmt.Errorf("remove stray media entry: %w", err)
 		}
 	}

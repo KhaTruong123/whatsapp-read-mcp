@@ -71,6 +71,7 @@ const (
 	CodeSourceNotFound      ErrCode = "source_not_found"
 	CodeNoFullDiskAccess    ErrCode = "no_full_disk_access"
 	CodeSourceBusy          ErrCode = "source_busy"
+	CodeSyncRunning         ErrCode = "sync_running"
 	CodeSchemaChanged       ErrCode = "schema_changed"
 	CodeMediaUnavailable    ErrCode = "media_unavailable"
 	CodeMediaTooLarge       ErrCode = "media_too_large"

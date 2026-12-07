@@ -50,7 +50,7 @@ func (s *schemaInfo) has(table string, cols ...string) bool {
 }
 
 // readSchema lists the tables and columns of the source, then checks them.
-func readSchema(db *sql.DB) (*schemaInfo, error) {
+func readSchema(db *sql.Tx) (*schemaInfo, error) {
 	rows, err := db.QueryContext(context.Background(),
 		`SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table'`)
 	if err != nil {
