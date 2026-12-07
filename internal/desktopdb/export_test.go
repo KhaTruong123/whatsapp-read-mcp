@@ -15,3 +15,16 @@ func SetBeforeSweepDelete(f func()) (restore func()) {
 	beforeSweepDelete = f
 	return func() { beforeSweepDelete = old }
 }
+
+// SourceTempStore opens the source the way a run does and returns its
+// temp_store setting (2 means memory).
+func SourceTempStore(path string) (int, error) {
+	src, err := openSource(path)
+	if err != nil {
+		return 0, err
+	}
+	defer src.close()
+	var v int
+	err = src.tx.QueryRow(`PRAGMA temp_store`).Scan(&v)
+	return v, err
+}

@@ -44,6 +44,7 @@ const (
 	EventSyncFinished   EventName = "sync_finished"
 	EventSyncChat       EventName = "sync_chat"
 	EventMediaCopy      EventName = "media_copy"
+	EventSyncResources  EventName = "sync_resources"
 )
 
 // Count keys.
@@ -57,6 +58,8 @@ const (
 	KeyCopied  CountKey = "copied"
 	KeyRevoked CountKey = "revoked"
 	KeyDeleted CountKey = "deleted"
+	// KeyPeakRSSKB is the peak resident memory of the process, in kilobytes.
+	KeyPeakRSSKB CountKey = "peak_rss_kb"
 )
 
 // Error codes.

@@ -43,6 +43,61 @@ type Writer struct {
 	path string
 	db   *sql.DB
 	log  *logx.Logger
+	// stage, when set, is one open transaction that every write joins until
+	// CommitStage or RollbackStage.
+	stage *sql.Tx
+}
+
+// execer is what both a database and a transaction offer.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// q is the staged transaction while one is open, else the database.
+func (w *Writer) q() execer {
+	if w.stage != nil {
+		return w.stage
+	}
+	return w.db
+}
+
+// BeginStage starts one transaction that holds every write until CommitStage.
+// Until then no other reader sees the writes and RollbackStage drops them.
+func (w *Writer) BeginStage() error {
+	if w.stage != nil {
+		return w.failed()
+	}
+	tx, err := w.db.Begin()
+	if err != nil {
+		return w.failed()
+	}
+	w.stage = tx
+	return nil
+}
+
+// CommitStage saves everything written since BeginStage.
+func (w *Writer) CommitStage() error {
+	tx := w.stage
+	if tx == nil {
+		return nil
+	}
+	w.stage = nil
+	if err := tx.Commit(); err != nil {
+		return w.failed()
+	}
+	return nil
+}
+
+// RollbackStage drops everything written since BeginStage. It does nothing
+// when no stage is open.
+func (w *Writer) RollbackStage() {
+	if w.stage == nil {
+		return
+	}
+	_ = w.stage.Rollback()
+	w.stage = nil
 }
 
 // OpenWriter creates messages.db (mode 0600) if needed and applies the schema.
@@ -76,7 +131,10 @@ func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
 }
 
 // Close closes the database.
-func (w *Writer) Close() error { return w.db.Close() }
+func (w *Writer) Close() error {
+	w.RollbackStage()
+	return w.db.Close()
+}
 
 func (w *Writer) failed() error {
 	w.log.Event(logx.EventStoreWrite, logx.Code(logx.CodeWriteFailed))
@@ -85,7 +143,7 @@ func (w *Writer) failed() error {
 
 // UpsertChat inserts or updates one catalog row.
 func (w *Writer) UpsertChat(c Chat) error {
-	_, err := w.db.Exec(`INSERT INTO chats(jid, name, kind, last_message_at) VALUES (?, ?, ?, ?)
+	_, err := w.q().Exec(`INSERT INTO chats(jid, name, kind, last_message_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(jid) DO UPDATE SET name=excluded.name, kind=excluded.kind, last_message_at=excluded.last_message_at`,
 		c.JID, c.Name, c.Kind, c.LastMessageAt)
 	if err != nil {
@@ -108,9 +166,13 @@ func (w *Writer) UpsertMessages(recs []Record) error {
 }
 
 func (w *Writer) upsertBatch(recs []Record) error {
-	tx, err := w.db.Begin()
-	if err != nil {
-		return w.failed()
+	tx, own := w.stage, false
+	if tx == nil {
+		var err error
+		if tx, err = w.db.Begin(); err != nil {
+			return w.failed()
+		}
+		own = true
 	}
 	stmt, err := tx.Prepare(`INSERT INTO messages
 		(chat_jid, source_id, sender_jid, sender_name, from_me, sent_at, kind, text, file_name, has_media, media_ref, edited, revoked)
@@ -120,7 +182,9 @@ func (w *Writer) upsertBatch(recs []Record) error {
 		  sent_at=excluded.sent_at, kind=excluded.kind, text=excluded.text, file_name=excluded.file_name,
 		  has_media=excluded.has_media, media_ref=excluded.media_ref, edited=excluded.edited, revoked=excluded.revoked`)
 	if err != nil {
-		_ = tx.Rollback()
+		if own {
+			_ = tx.Rollback()
+		}
 		return w.failed()
 	}
 	defer func() { _ = stmt.Close() }()
@@ -128,19 +192,23 @@ func (w *Writer) upsertBatch(recs []Record) error {
 		_, err := stmt.Exec(r.ChatJID, r.SourceID, r.SenderJID, r.SenderName, b2i(r.FromMe), r.SentAt, r.Kind,
 			r.Text, r.FileName, b2i(r.HasMedia), r.MediaRef, b2i(r.Edited), b2i(r.Revoked))
 		if err != nil {
-			_ = tx.Rollback()
+			if own {
+				_ = tx.Rollback()
+			}
 			return w.failed()
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return w.failed()
+	if own {
+		if err := tx.Commit(); err != nil {
+			return w.failed()
+		}
 	}
 	return nil
 }
 
 // SetMeta stores one meta value (last_ingest_at, source_state, ...).
 func (w *Writer) SetMeta(key, value string) error {
-	_, err := w.db.Exec(`INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	_, err := w.q().Exec(`INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	if err != nil {
 		return w.failed()
 	}
@@ -150,7 +218,7 @@ func (w *Writer) SetMeta(key, value string) error {
 // MessageID returns the row id of a message, or ErrNotFound.
 func (w *Writer) MessageID(chatJID, sourceID string) (int64, error) {
 	var id int64
-	err := w.db.QueryRow(`SELECT id FROM messages WHERE chat_jid = ? AND source_id = ?`, chatJID, sourceID).Scan(&id)
+	err := w.q().QueryRow(`SELECT id FROM messages WHERE chat_jid = ? AND source_id = ?`, chatJID, sourceID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}

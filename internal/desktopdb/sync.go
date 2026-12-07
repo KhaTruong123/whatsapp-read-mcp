@@ -60,7 +60,9 @@ func Run(cfg Config) (Result, error) {
 	fail := func(w *store.Writer, err error) (Result, error) {
 		res.State = stateOf(err)
 		if w != nil {
+			w.RollbackStage()
 			_ = w.SetMeta("source_state", res.State)
+			_ = w.SetMeta("last_run_at", strconv.FormatInt(cfg.Now().UnixMilli(), 10))
 		}
 		cfg.Log.Event(logx.EventSyncFinished, logx.Code(codeOf(res.State)))
 		return res, err
@@ -119,6 +121,13 @@ func Run(cfg Config) (Result, error) {
 	}
 	_ = w.SetMeta("source_missing", "")
 
+	// A lock-free read can be torn by a write to the main file, so nothing it
+	// produces is saved until the change check at the end has passed.
+	if src.unlocked {
+		if err := w.BeginStage(); err != nil {
+			return fail(w, ErrStore)
+		}
+	}
 	chats, err := src.chats()
 	if err != nil {
 		return fail(w, err)
@@ -155,6 +164,9 @@ func Run(cfg Config) (Result, error) {
 	if src.changed() {
 		return fail(w, ErrSourceBusy)
 	}
+	if err := w.CommitStage(); err != nil {
+		return fail(w, ErrStore)
+	}
 
 	done, failed, err := serveMedia(cfg, w, q, schemaRoot(cfg))
 	res.MediaDone, res.MediaFailed = done, failed
@@ -165,6 +177,7 @@ func Run(cfg Config) (Result, error) {
 	res.State = StateOK
 	_ = w.SetMeta("source_state", StateOK)
 	_ = w.SetMeta("last_ingest_at", strconv.FormatInt(cfg.Now().UnixMilli(), 10))
+	_ = w.SetMeta("last_run_at", strconv.FormatInt(cfg.Now().UnixMilli(), 10))
 	cfg.Log.Event(logx.EventSyncFinished, logx.Count(logx.KeyChats, res.Chats), logx.Count(logx.KeyCopied, res.Messages),
 		logx.Count(logx.KeyRevoked, res.Revoked), logx.Count(logx.KeyDeleted, res.Deleted))
 	return res, nil

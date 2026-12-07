@@ -25,9 +25,11 @@ func TestModuleHasNoWhatsAppProtocolLibrary(t *testing.T) {
 }
 
 func TestDesktopSyncHasNoNetworkStack(t *testing.T) {
-	targets := []string{"."}
-	if _, err := os.Stat("../../cmd/wa-desktop-sync"); err == nil {
-		targets = append(targets, "../../cmd/wa-desktop-sync")
+	targets := []string{".", "../../cmd/wa-desktop-sync"}
+	for _, target := range targets {
+		if _, err := os.Stat(target); err != nil {
+			t.Fatalf("package %s is missing: %v", target, err)
+		}
 	}
 	for _, target := range targets {
 		for _, pkg := range goList(t, append([]string{"list", "-deps"}, target)...) {

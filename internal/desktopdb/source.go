@@ -84,7 +84,7 @@ func openSource(path string) (*sourceDB, error) {
 	if err != nil {
 		return nil, classifyOpen(err)
 	}
-	extra := url.Values{}
+	extra := url.Values{"_pragma": {"temp_store(2)"}}
 	switch {
 	case !hasWal:
 		extra.Set("immutable", "1")
@@ -95,7 +95,7 @@ func openSource(path string) (*sourceDB, error) {
 	}
 	db, err := store.OpenReadOnlyWith(path, busyMillis, extra)
 	if err != nil {
-		return nil, classifyQuery(err)
+		return nil, classifyOpenFailure(err)
 	}
 	db.SetMaxOpenConns(1)
 	tx, err := db.BeginTx(context.Background(), nil)
@@ -164,6 +164,17 @@ func classifyQuery(err error) error {
 		return ErrSourceBusy
 	}
 	return ErrSourceUnreadable
+}
+
+// classifyOpenFailure is classifyQuery for the moment the source is opened.
+// The files were seen a moment earlier, so an open that cannot find or create
+// one means the app is starting or stopping: a state to retry, not a broken source.
+func classifyOpenFailure(err error) error {
+	var se *sqlite.Error
+	if errors.As(err, &se) && se.Code()&0xff == 14 { // SQLITE_CANTOPEN
+		return ErrSourceBusy
+	}
+	return classifyQuery(err)
 }
 
 func stateOf(err error) string {

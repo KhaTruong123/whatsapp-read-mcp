@@ -4,6 +4,7 @@
 package datadir
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,9 @@ const (
 	dirMode  os.FileMode = 0o700
 	fileMode os.FileMode = 0o600
 )
+
+// ErrSymlink is returned when the data folder itself is a symbolic link.
+var ErrSymlink = errors.New("datadir: the data folder is a symbolic link")
 
 // Dir is a data directory path.
 type Dir struct{ path string }
@@ -48,8 +52,12 @@ func (d Dir) AllowlistFile() string { return d.Join("allowlist.json") }
 func (d Dir) LogFile(binary string) string { return d.Join(filepath.Join("logs", binary+".log")) }
 
 // Ensure creates the directory (and its logs folder) with mode 0700 and
-// tightens any existing directory that is wider.
+// tightens any existing directory that is wider. A data folder that is a
+// symbolic link is refused: a link could point it at a place other users can reach.
 func (d Dir) Ensure() error {
+	if info, err := os.Lstat(d.path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return ErrSymlink
+	}
 	for _, p := range []string{d.path, d.Join("logs")} {
 		if err := os.MkdirAll(p, dirMode); err != nil {
 			return fmt.Errorf("create data directory: %w", err)

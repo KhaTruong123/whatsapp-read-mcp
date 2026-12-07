@@ -132,7 +132,7 @@ func (w *Writer) Path() string { return w.path }
 
 // Meta returns one meta value; ok is false when the key is absent.
 func (w *Writer) Meta(key string) (value string, ok bool, err error) {
-	err = w.db.QueryRow(`SELECT COALESCE(value,'') FROM meta WHERE key = ?`, key).Scan(&value)
+	err = w.q().QueryRow(`SELECT COALESCE(value,'') FROM meta WHERE key = ?`, key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -146,7 +146,7 @@ func (w *Writer) Meta(key string) (value string, ok bool, err error) {
 // MediaRef returns the chat, source id and media reference of one message, for
 // the media worker. ErrNotFound when the id has no row.
 func (w *Writer) MediaRef(messageID int64) (chatJID, sourceID, ref string, err error) {
-	err = w.db.QueryRow(`SELECT chat_jid, source_id, COALESCE(media_ref,'') FROM messages WHERE id = ?`, messageID).Scan(&chatJID, &sourceID, &ref)
+	err = w.q().QueryRow(`SELECT chat_jid, source_id, COALESCE(media_ref,'') FROM messages WHERE id = ?`, messageID).Scan(&chatJID, &sourceID, &ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", ErrNotFound
 	}
@@ -163,7 +163,7 @@ func (w *Writer) MessageIDsIn(jids []string) (map[int64]struct{}, error) {
 	if len(jids) == 0 {
 		return out, nil
 	}
-	rows, err := w.db.Query(`SELECT id FROM messages WHERE chat_jid IN (`+placeholders(len(jids))+`)`, jidArgs(jids)...) //nolint:gosec // only "?" placeholders are joined; values are bound
+	rows, err := w.q().Query(`SELECT id FROM messages WHERE chat_jid IN (`+placeholders(len(jids))+`)`, jidArgs(jids)...) //nolint:gosec // only "?" placeholders are joined; values are bound
 	if err != nil {
 		w.log.Event(logx.EventStoreWrite, logx.Code(logx.CodeQueryFailed))
 		return nil, ErrStoreQuery
@@ -186,6 +186,9 @@ func (w *Writer) MessageIDsIn(jids []string) (map[int64]struct{}, error) {
 // chat not in keep, and returns how many messages were deleted. The chat
 // catalog is left alone.
 func (w *Writer) DeleteChatsExcept(keep []string) (int, error) {
+	if w.stage != nil {
+		return 0, w.failed()
+	}
 	tx, err := w.db.Begin()
 	if err != nil {
 		return 0, w.failed()
@@ -251,7 +254,7 @@ func (w *Writer) DeleteChatsExcept(keep []string) (int, error) {
 // every row of the chat sent at or after sinceMs whose source id is not in
 // present. It returns how many rows changed.
 func (w *Writer) RevokeMissing(chatJID string, sinceMs int64, present map[string]struct{}) (int, error) {
-	rows, err := w.db.Query(`SELECT source_id FROM messages WHERE chat_jid = ? AND sent_at >= ? AND revoked = 0`, chatJID, sinceMs)
+	rows, err := w.q().Query(`SELECT source_id FROM messages WHERE chat_jid = ? AND sent_at >= ? AND revoked = 0`, chatJID, sinceMs)
 	if err != nil {
 		return 0, w.failed()
 	}
@@ -269,7 +272,7 @@ func (w *Writer) RevokeMissing(chatJID string, sinceMs int64, present map[string
 	_ = rows.Close()
 	sort.Strings(gone)
 	for _, s := range gone {
-		if _, err := w.db.Exec(`UPDATE messages SET revoked=1, text='', has_media=0, media_ref='' WHERE chat_jid=? AND source_id=?`, chatJID, s); err != nil {
+		if _, err := w.q().Exec(`UPDATE messages SET revoked=1, text='', has_media=0, media_ref='' WHERE chat_jid=? AND source_id=?`, chatJID, s); err != nil {
 			return 0, w.failed()
 		}
 	}

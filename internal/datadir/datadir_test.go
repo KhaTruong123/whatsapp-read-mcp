@@ -75,3 +75,21 @@ func TestDefaultLivesUnderApplicationSupport(t *testing.T) {
 		t.Fatalf("unexpected default path %q", d.Path())
 	}
 }
+
+func TestEnsureRefusesSymlinkedFolder(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "elsewhere")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "data")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := datadir.At(link).Ensure(); err == nil {
+		t.Fatal("Ensure accepted a symlinked data folder")
+	}
+	if _, err := os.Stat(filepath.Join(target, "logs")); err == nil {
+		t.Fatal("Ensure created folders behind the link")
+	}
+}
