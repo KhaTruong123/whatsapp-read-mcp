@@ -1,6 +1,6 @@
 GO_TOOL = go tool -modfile=tools/go.mod
 
-.PHONY: test lint check build
+.PHONY: test lint check build test-install
 
 test:
 	go test -count=1 ./...
@@ -10,6 +10,12 @@ lint:
 
 check: test lint
 	sh scripts/check-no-secrets.sh
+	sh scripts/check-no-personal-data.sh --self-test
+	sh scripts/check-no-personal-data.sh
+	bash scripts/test-install.sh
+
+test-install:
+	bash scripts/test-install.sh
 
 build:
 	mkdir -p bin

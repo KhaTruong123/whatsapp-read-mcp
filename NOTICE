@@ -1,0 +1,26 @@
+whatsapp-read-mcp
+
+This project reads WhatsApp Desktop's local chat database in read-only mode and
+serves allowlisted chats to Claude through MCP. It is for personal,
+non-commercial use and comes with no warranty.
+
+Prior art credited here. Both projects are published under the MIT License and
+both read WhatsApp Desktop's local files instead of connecting to WhatsApp. From
+the first we took the idea of reading the Desktop database and of marking
+message text as untrusted. From the second we took the idea of opening the
+database read-only. This repository was written in Go from those ideas.
+
+  diegopetrucci/whatsapp-mcp
+  https://github.com/diegopetrucci/whatsapp-mcp
+
+  erineland/whatsapp-readonly-mcp
+  https://github.com/erineland/whatsapp-readonly-mcp
+
+MIT License, as published by each project: permission is granted, free of
+charge, to use, copy, modify, merge, publish, distribute, sublicense and sell
+copies of the software, subject to keeping the copyright notice and permission
+notice of that project in copies or substantial portions of it. The software is
+provided "as is", without warranty of any kind.
+
+Third-party Go modules used by this project keep their own licenses. Run
+`go list -m all` to see them.

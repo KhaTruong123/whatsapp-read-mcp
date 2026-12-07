@@ -2,7 +2,7 @@
 
 A read-only MCP server that lets Claude Code read WhatsApp chats you put on an allowlist. It has no way to send, react, mark as read or change anything on WhatsApp.
 
-Status: skeleton. Run `make check` for the guards that run from the first commit.
+Technical reference in English. The main README is in Vietnamese: `README.md`. Install with `./install.sh`; remove with `./uninstall.sh`. `make check` runs the tests, the linter, the secret and personal-data scans, and the install test in a throwaway home folder.
 
 ## Route B: the background helper (wa-desktop-sync)
 
