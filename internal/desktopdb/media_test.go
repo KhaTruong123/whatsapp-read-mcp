@@ -272,3 +272,79 @@ func TestStaleWorkingRowFromCrashedRunIsRetried(t *testing.T) {
 		t.Fatalf("request = %+v", req)
 	}
 }
+
+func TestSweepDoesNotFollowSymlinkedMediaFolder(t *testing.T) {
+	src, _ := mediaSource(t, "a.jpg", "chats/a/a.jpg")
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+
+	victim := t.TempDir()
+	keep := filepath.Join(victim, "precious.txt")
+	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	media := e.Dir.Join("media")
+	_ = os.RemoveAll(media)
+	if err := os.Symlink(victim, media); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun()
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file behind a symlinked media folder was removed: %v", err)
+	}
+	if info, err := os.Lstat(media); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("the symlinked media folder was left in place")
+	}
+}
+
+func TestSweepDoesNotFollowSymlinkEntryInsideMediaFolder(t *testing.T) {
+	src, _ := mediaSource(t, "a.jpg", "chats/a/a.jpg")
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+
+	victim := t.TempDir()
+	keep := filepath.Join(victim, "precious.txt")
+	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	media := e.Dir.Join("media")
+	if err := os.MkdirAll(media, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(media, "stray-link")); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun()
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file behind a symlink entry was removed: %v", err)
+	}
+	if files := e.mediaFiles(); len(files) != 0 {
+		t.Fatalf("symlink entry survived: %v", files)
+	}
+}
+
+func TestSymlinkedMessageFolderIsNotCopiedFrom(t *testing.T) {
+	src, sid := mediaSource(t, "x.jpg", "secret.txt")
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(src.Container, "Message")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(src.Container, "Message")); err != nil {
+		t.Fatal(err)
+	}
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+	req := request(t, e, allowedJID, sid)
+	if req.Status == store.StatusDone || len(e.mediaFiles()) != 0 {
+		t.Fatalf("request = %+v files = %v", req, e.mediaFiles())
+	}
+}

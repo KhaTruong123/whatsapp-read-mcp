@@ -127,6 +127,12 @@ func resolveMedia(root, ref string) (string, error) {
 	if err != nil {
 		return "", errMediaUnavailable
 	}
+	// The Message folder itself must not be a link: the containment check below
+	// would otherwise be made against wherever the link points.
+	realParent, err := filepath.EvalSymlinks(filepath.Dir(root))
+	if err != nil || realRoot != filepath.Join(realParent, filepath.Base(root)) {
+		return "", errMediaUnavailable
+	}
 	resolved, err := filepath.EvalSymlinks(filepath.Join(realRoot, ref))
 	if err != nil || !strings.HasPrefix(resolved, realRoot+string(filepath.Separator)) {
 		return "", errMediaUnavailable
@@ -219,10 +225,27 @@ var mediaNamePattern = regexp.MustCompile(`^([0-9]+)-[A-Za-z0-9._-]+$`)
 // a message of an allowlisted chat: files of removed chats, files with an
 // unexpected name and half-written copies. A missing folder is fine.
 func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
-	entries, err := os.ReadDir(dir)
+	info, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		// A link or a file where the folder belongs: drop only that entry and
+		// never read through it.
+		if err := os.Remove(dir); err != nil {
+			return fmt.Errorf("remove media path that is not a folder: %w", err)
+		}
+		return nil
+	}
+	d, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- the media folder inside the data folder
+	if err != nil {
+		return err
+	}
+	entries, err := d.ReadDir(-1)
+	_ = d.Close()
 	if err != nil {
 		return err
 	}
@@ -236,6 +259,7 @@ func sweepMedia(dir string, allowedIDs map[int64]struct{}) error {
 		if keep {
 			continue
 		}
+		// RemoveAll unlinks a symlink entry itself and does not follow it.
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
 			return fmt.Errorf("remove stray media entry: %w", err)
 		}

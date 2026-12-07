@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
@@ -38,29 +40,114 @@ var (
 
 const busyMillis = 5000
 
-// sourceDB is the WhatsApp Desktop database, opened read-only.
+// sourceDB is a private snapshot of the WhatsApp Desktop database, opened
+// read-only. The live files in the app's container are only ever read.
 type sourceDB struct {
-	db *sql.DB
+	db  *sql.DB
+	dir string
 }
 
-// openSource checks the file can be reached and opens it with mode=ro and
-// query_only. The permission probe reads no bytes; it only reports whether
-// macOS lets this process open the file.
-func openSource(path string) (*sourceDB, error) {
+const snapshotPrefix = "snapshot-"
+
+// openSource copies the database and its write-ahead log files into a private
+// folder under parent, opens the copy and checks it. A torn copy fails the
+// check and is retried once. The copy is removed by close, and here on error.
+func openSource(path, parent string) (*sourceDB, error) {
 	f, err := os.Open(path) // #nosec G304 -- the source path is fixed by the caller, never user input
 	if err != nil {
 		return nil, classifyOpen(err)
 	}
 	_ = f.Close()
-	db, err := store.OpenReadOnly(path, busyMillis)
+	removeStaleSnapshots(parent)
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		s, err := snapshotOnce(path, parent)
+		if err == nil {
+			return s, nil
+		}
+		lastErr = err
+		if errors.Is(err, ErrNoFullDiskAccess) || errors.Is(err, ErrSourceNotFound) {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
+func snapshotOnce(path, parent string) (*sourceDB, error) {
+	dir, err := os.MkdirTemp(parent, snapshotPrefix)
 	if err != nil {
+		return nil, ErrSourceUnreadable
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // 0700 is the private folder mode
+		_ = os.RemoveAll(dir)
+		return nil, ErrSourceUnreadable
+	}
+	dst := filepath.Join(dir, "ChatStorage.sqlite")
+	for i, suffix := range []string{"", "-wal", "-shm"} {
+		if err := copyPlain(path+suffix, dst+suffix); err != nil {
+			if i > 0 && errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			_ = os.RemoveAll(dir)
+			return nil, classifyOpen(err)
+		}
+	}
+	db, err := store.OpenReadOnly(dst, busyMillis)
+	if err != nil {
+		_ = os.RemoveAll(dir)
 		return nil, classifyQuery(err)
 	}
 	db.SetMaxOpenConns(1)
-	return &sourceDB{db: db}, nil
+	var verdict string
+	if err := db.QueryRowContext(context.Background(), `PRAGMA quick_check`).Scan(&verdict); err != nil {
+		_ = db.Close()
+		_ = os.RemoveAll(dir)
+		return nil, classifyQuery(err)
+	}
+	if verdict != "ok" {
+		_ = db.Close()
+		_ = os.RemoveAll(dir)
+		return nil, ErrSourceUnreadable
+	}
+	return &sourceDB{db: db, dir: dir}, nil
 }
 
-func (s *sourceDB) close() { _ = s.db.Close() }
+// copyPlain copies src to a new private file with plain read-only access to src.
+func copyPlain(src, dst string) error {
+	in, err := os.Open(src) // #nosec G304 -- fixed source path plus a fixed suffix
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- inside the private snapshot folder
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// removeStaleSnapshots deletes copies a crashed run left behind.
+func removeStaleSnapshots(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), snapshotPrefix) {
+			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
+		}
+	}
+}
+
+func (s *sourceDB) close() {
+	_ = s.db.Close()
+	_ = os.RemoveAll(s.dir)
+}
 
 func classifyOpen(err error) error {
 	switch {

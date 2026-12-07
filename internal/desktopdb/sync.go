@@ -90,7 +90,7 @@ func Run(cfg Config) (Result, error) {
 	}
 	res.Deleted = deleted
 
-	src, err := openSource(cfg.SourcePath)
+	src, err := openSource(cfg.SourcePath, cfg.Dir.Path())
 	if err != nil {
 		return fail(w, err)
 	}

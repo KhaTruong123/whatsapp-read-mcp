@@ -78,6 +78,7 @@ func newSource(t *testing.T, o sourceOpts) *source {
 	s.db = db
 	if o.wal {
 		s.exec(`PRAGMA journal_mode=WAL`)
+		s.exec(`PRAGMA wal_autocheckpoint=0`)
 	}
 	omitted := map[string]bool{}
 	for _, x := range o.omit {
