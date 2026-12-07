@@ -1,0 +1,168 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"net/url"
+	"os"
+	"strconv"
+
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/logx"
+)
+
+const batchSize = 500
+
+// Chat is one row of the chat catalog.
+type Chat struct {
+	JID           string
+	Name          string
+	Kind          string // group, direct or other
+	LastMessageAt int64  // Unix milliseconds UTC
+}
+
+// Record is one message as the ingest side writes it.
+type Record struct {
+	ChatJID    string
+	SourceID   string
+	SenderJID  string
+	SenderName string
+	FromMe     bool
+	SentAt     int64 // Unix milliseconds UTC
+	Kind       string
+	Text       string
+	FileName   string
+	HasMedia   bool
+	MediaRef   string // route-specific JSON; readers never select it
+	Edited     bool
+	Revoked    bool
+}
+
+// Writer owns messages.db for the ingest side.
+type Writer struct {
+	db  *sql.DB
+	log *logx.Logger
+}
+
+// OpenWriter creates messages.db (mode 0600) if needed and applies the schema.
+// The journal mode is DELETE so a read-only reader can open the file at any time.
+func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
+	f, err := datadir.CreateFile(path, os.O_RDWR|os.O_CREATE)
+	if err != nil {
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
+	_ = f.Close()
+
+	db, err := openDB(dsn(path, false, url.Values{"_pragma": {"journal_mode(DELETE)"}}, 5000))
+	if err != nil {
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(messagesSchema); err != nil {
+		_ = db.Close()
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
+	if _, err := db.Exec(`INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)`, strconv.Itoa(SchemaVersion)); err != nil {
+		_ = db.Close()
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
+	log.Event(logx.EventStoreOpened)
+	return &Writer{db: db, log: log}, nil
+}
+
+// Close closes the database.
+func (w *Writer) Close() error { return w.db.Close() }
+
+func (w *Writer) failed() error {
+	w.log.Event(logx.EventStoreWrite, logx.Code(logx.CodeWriteFailed))
+	return ErrStoreWrite
+}
+
+// UpsertChat inserts or updates one catalog row.
+func (w *Writer) UpsertChat(c Chat) error {
+	_, err := w.db.Exec(`INSERT INTO chats(jid, name, kind, last_message_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(jid) DO UPDATE SET name=excluded.name, kind=excluded.kind, last_message_at=excluded.last_message_at`,
+		c.JID, c.Name, c.Kind, c.LastMessageAt)
+	if err != nil {
+		return w.failed()
+	}
+	return nil
+}
+
+// UpsertMessages writes records keyed on (chat_jid, source_id), in
+// transactions of up to 500 rows. A row that already exists keeps its id.
+func (w *Writer) UpsertMessages(recs []Record) error {
+	for start := 0; start < len(recs); start += batchSize {
+		end := min(start+batchSize, len(recs))
+		if err := w.upsertBatch(recs[start:end]); err != nil {
+			return err
+		}
+	}
+	w.log.Event(logx.EventStoreWrite, logx.Count(logx.KeyRows, len(recs)))
+	return nil
+}
+
+func (w *Writer) upsertBatch(recs []Record) error {
+	tx, err := w.db.Begin()
+	if err != nil {
+		return w.failed()
+	}
+	stmt, err := tx.Prepare(`INSERT INTO messages
+		(chat_jid, source_id, sender_jid, sender_name, from_me, sent_at, kind, text, file_name, has_media, media_ref, edited, revoked)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(chat_jid, source_id) DO UPDATE SET
+		  sender_jid=excluded.sender_jid, sender_name=excluded.sender_name, from_me=excluded.from_me,
+		  sent_at=excluded.sent_at, kind=excluded.kind, text=excluded.text, file_name=excluded.file_name,
+		  has_media=excluded.has_media, media_ref=excluded.media_ref, edited=excluded.edited, revoked=excluded.revoked`)
+	if err != nil {
+		_ = tx.Rollback()
+		return w.failed()
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, r := range recs {
+		_, err := stmt.Exec(r.ChatJID, r.SourceID, r.SenderJID, r.SenderName, b2i(r.FromMe), r.SentAt, r.Kind,
+			r.Text, r.FileName, b2i(r.HasMedia), r.MediaRef, b2i(r.Edited), b2i(r.Revoked))
+		if err != nil {
+			_ = tx.Rollback()
+			return w.failed()
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return w.failed()
+	}
+	return nil
+}
+
+// SetMeta stores one meta value (last_ingest_at, source_state, ...).
+func (w *Writer) SetMeta(key, value string) error {
+	_, err := w.db.Exec(`INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	if err != nil {
+		return w.failed()
+	}
+	return nil
+}
+
+// MessageID returns the row id of a message, or ErrNotFound.
+func (w *Writer) MessageID(chatJID, sourceID string) (int64, error) {
+	var id int64
+	err := w.db.QueryRow(`SELECT id FROM messages WHERE chat_jid = ? AND source_id = ?`, chatJID, sourceID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		w.log.Event(logx.EventStoreWrite, logx.Code(logx.CodeQueryFailed))
+		return 0, ErrStoreQuery
+	}
+	return id, nil
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
