@@ -67,7 +67,7 @@ func sayf(w io.Writer, format string, a ...any) { _, _ = fmt.Fprintf(w, format, 
 func main() { os.Exit(run(os.Args[1:], systemEnv())) }
 
 func systemEnv() helperEnv {
-	home, herr := os.UserHomeDir()
+	home, herr := datadir.Home()
 	dir, derr := datadir.Default()
 	agent, aerr := launchd.NewAgent(launchd.RouteDesktopSync, launchd.SystemLaunchctl{})
 	bin, berr := os.Executable()

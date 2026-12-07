@@ -120,6 +120,12 @@ func TestRootOpenFileRefusesLinks(t *testing.T) {
 			_ = f.Close()
 			t.Fatalf("%s: a link was opened", name)
 		}
+		if f, err := root.OpenReadOnly(name); !errors.Is(err, datadir.ErrLinked) {
+			if f != nil {
+				_ = f.Close()
+			}
+			t.Fatalf("%s: read-only open of a link = %v", name, err)
+		}
 	}
 	if got, _ := os.ReadFile(victim); string(got) != "synthetic" { //nolint:gosec // temp path from the test
 		t.Fatalf("the linked file changed: %q", got)

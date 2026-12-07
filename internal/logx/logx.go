@@ -80,6 +80,8 @@ const (
 	CodeMediaTooLarge       ErrCode = "media_too_large"
 	CodeMediaCopyFailed     ErrCode = "media_copy_failed"
 	CodeMessageChanged      ErrCode = "message_changed"
+	// CodeStoreRebuilt marks a damaged store file that was emptied on open.
+	CodeStoreRebuilt ErrCode = "store_rebuilt"
 )
 
 // Binaries.

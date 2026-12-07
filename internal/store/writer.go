@@ -3,7 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
-	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -41,6 +41,8 @@ type Record struct {
 // Writer owns messages.db for the ingest side.
 type Writer struct {
 	path string
+	// file is the checked messages.db that SQLite reads through /dev/fd.
+	file *os.File
 	db   *sql.DB
 	log  *logx.Logger
 	// stage, when set, is one open transaction that every write joins until
@@ -101,8 +103,9 @@ func (w *Writer) RollbackStage() {
 }
 
 // OpenWriter creates messages.db (mode 0600) if needed and applies the schema.
-// The journal mode is DELETE so a read-only reader can open the file at any time.
-// The file and its -journal, -wal and -shm siblings must not be links.
+// The file and its -journal, -wal and -shm siblings must not be links. SQLite
+// opens the checked file, never the path, so the journal is kept in memory
+// (see openStoreDB); a damaged file is emptied and the next sync refills it.
 func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
 	root, err := datadir.OpenRootAt(filepath.Dir(path))
 	if err != nil {
@@ -115,35 +118,44 @@ func OpenWriter(path string, log *logx.Logger) (*Writer, error) {
 
 // OpenWriterIn is OpenWriter for a file inside an opened data folder.
 func OpenWriterIn(root *datadir.Root, name string, log *logx.Logger) (*Writer, error) {
-	path, err := prepareSQLiteFile(root, name)
+	db, f, err := openStoreDB(root, name, nil, log)
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	db, err := openDB(dsn(path, false, url.Values{"_pragma": {"journal_mode(DELETE)"}}, 5000))
-	if err != nil {
-		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
-		return nil, ErrStoreOpen
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(messagesSchema); err != nil {
+	fail := func() (*Writer, error) {
 		_ = db.Close()
+		_ = f.Close()
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
+	}
+	if _, err := db.Exec(messagesSchema); err != nil {
+		return fail()
 	}
 	if _, err := db.Exec(`INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)`, strconv.Itoa(SchemaVersion)); err != nil {
-		_ = db.Close()
-		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
-		return nil, ErrStoreOpen
+		return fail()
 	}
 	log.Event(logx.EventStoreOpened)
-	return &Writer{path: path, db: db, log: log}, nil
+	return &Writer{path: root.Join(name), file: f, db: db, log: log}, nil
 }
 
-// Close closes the database.
+// OpenReader opens a read-only reader on the file this writer holds, so it
+// reads the checked file even when the name in the folder was replaced.
+func (w *Writer) OpenReader() (*Reader, error) {
+	f, err := dupFile(w.file)
+	if err != nil {
+		w.log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
+	return openReaderOn(f, w.log)
+}
+
+// Close closes the database and the file.
 func (w *Writer) Close() error {
 	w.RollbackStage()
-	return w.db.Close()
+	err := w.db.Close()
+	_ = w.file.Close()
+	return err
 }
 
 func (w *Writer) failed() error {

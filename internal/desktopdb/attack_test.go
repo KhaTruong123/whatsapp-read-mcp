@@ -2,13 +2,16 @@ package desktopdb_test
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
 
 // victimFile is a synthetic stand-in for a protected file elsewhere on the
@@ -241,5 +244,66 @@ func TestMediaFolderSwappedForLinkMidCopyReceivesNoWrite(t *testing.T) {
 	moved, err := os.ReadDir(e.Dir.Join("media.moved"))
 	if err != nil || len(moved) != 1 {
 		t.Fatalf("the copy did not stay in the folder that was opened: %v %v", moved, err)
+	}
+}
+
+// newVictimWALDatabase makes a synthetic WAL-mode database in a folder of its
+// own and returns its path and a check that fails when the database bytes or
+// the folder entries changed.
+func newVictimWALDatabase(t *testing.T) (string, func()) {
+	t.Helper()
+	dir := newVictimDir(t)
+	path := filepath.Join(dir.path, "ChatStorage.sqlite")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE ZWACHATSESSION(Z_PK INTEGER PRIMARY KEY, ZPARTNERNAME TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	data, err := os.ReadFile(path) //nolint:gosec // path is inside the test temp directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := dir.names(t)
+	return path, func() {
+		t.Helper()
+		got, err := os.ReadFile(path) //nolint:gosec // path is inside the test temp directory
+		if err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("the linked database changed: %v", err)
+		}
+		if after := dir.names(t); strings.Join(after, ",") != strings.Join(before, ",") {
+			t.Fatalf("files appeared next to the linked database: before %v after %v", before, after)
+		}
+	}
+}
+
+func TestMessagesDBSwappedForLinkDuringSyncLeavesTargetUntouchedAndMediaStillCopies(t *testing.T) {
+	src, sid := mediaSource(t, "holiday.jpg", "chats/a/holiday.jpg")
+	src.file("chats/a/holiday.jpg", []byte("synthetic-bytes"))
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	e.mustRun()
+	id := e.messageID(allowedJID, sid)
+	if err := e.queue().Enqueue(id, allowedJID, sid); err != nil {
+		t.Fatal(err)
+	}
+	target, check := newVictimWALDatabase(t)
+	restore := desktopdb.SetAfterSourceOpen(func() {
+		if err := os.Rename(e.Dir.MessagesDB(), e.Dir.Join("moved.db")); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(target, e.Dir.MessagesDB()); err != nil {
+			t.Error(err)
+		}
+	})
+	_, _ = e.run()
+	restore()
+	check()
+	req, ok, err := e.queue().Result(id)
+	if err != nil || !ok || req.Status != store.StatusDone {
+		t.Fatalf("request after the swap = %+v %v %v", req, ok, err)
 	}
 }

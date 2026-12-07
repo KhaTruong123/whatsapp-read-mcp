@@ -60,7 +60,7 @@ func NewAgent(route Route, ctl Launchctl) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	home, err := os.UserHomeDir()
+	home, err := datadir.Home()
 	if err != nil {
 		return nil, fmt.Errorf("find home directory: %w", err)
 	}

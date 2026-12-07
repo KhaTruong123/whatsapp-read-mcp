@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/allowlist"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/launchd"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/testfixture"
 	_ "modernc.org/sqlite"
@@ -244,7 +245,7 @@ func TestSymlinkedDataFolderIsRefused(t *testing.T) {
 
 func TestHelperBinaryRefusesWipeWithoutTerminal(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "wa-desktop-sync")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil { //nolint:gosec // fixed arguments
+	if out, err := exec.Command("go", "build", "-tags", "testhome", "-o", bin, ".").CombinedOutput(); err != nil { //nolint:gosec // fixed arguments
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	home := t.TempDir()
@@ -257,7 +258,9 @@ func TestHelperBinaryRefusesWipeWithoutTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "wipe") //nolint:gosec // binary built by this test
-	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	// HOME is set too, to show the binary does not take it: only the
+	// test-only seam compiled in with the testhome tag moves the home folder.
+	cmd.Env = []string{"HOME=/nonexistent", datadir.TestHomeEnv + "=" + home, "PATH=/usr/bin:/bin"}
 	cmd.Stdin = strings.NewReader("WIPE\n")
 	out, err := cmd.CombinedOutput()
 	if err == nil {

@@ -23,7 +23,7 @@ type Dir struct{ path string }
 
 // Default returns ~/Library/Application Support/whatsapp-read-mcp.
 func Default() (Dir, error) {
-	home, err := os.UserHomeDir()
+	home, err := Home()
 	if err != nil {
 		return Dir{}, fmt.Errorf("find home directory: %w", err)
 	}

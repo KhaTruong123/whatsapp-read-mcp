@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -68,6 +69,8 @@ type MediaInfo struct {
 // The reader keeps one pinned connection. Its ATTACH limit is set to zero, so
 // no statement can open a second database file, and the mutex serializes queries.
 type Reader struct {
+	// file is the checked messages.db that SQLite reads through /dev/fd.
+	file *os.File
 	db   *sql.DB
 	conn *sql.Conn
 	mu   sync.Mutex
@@ -77,23 +80,37 @@ type Reader struct {
 // sqliteLimitAttached is SQLITE_LIMIT_ATTACHED: how many databases may be attached.
 const sqliteLimitAttached = 7
 
-// OpenReader opens the file with mode=ro and query_only on every pooled connection.
+// OpenReader opens the file with mode=ro and query_only on every pooled
+// connection. The file and its siblings must not be links, and SQLite reads
+// the checked file through /dev/fd, never the path.
 func OpenReader(path string, log *logx.Logger) (*Reader, error) {
-	db, err := openDB(dsn(path, true, nil, 5000))
+	f, err := openStoreFileReadOnly(path)
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	db.SetMaxOpenConns(1)
+	return openReaderOn(f, log)
+}
+
+// openReaderOn opens a reader on a checked file it then owns.
+func openReaderOn(f *os.File, log *logx.Logger) (*Reader, error) {
+	db, err := openOnDescriptor(f, true, nil)
+	if err != nil {
+		_ = f.Close()
+		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
+		return nil, ErrStoreOpen
+	}
 	conn, err := db.Conn(context.Background())
 	if err != nil {
 		_ = db.Close()
+		_ = f.Close()
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
 	if _, err := sqlite.Limit(conn, sqliteLimitAttached, 0); err != nil {
 		_ = conn.Close()
 		_ = db.Close()
+		_ = f.Close()
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
@@ -102,11 +119,12 @@ func OpenReader(path string, log *logx.Logger) (*Reader, error) {
 	if err := conn.QueryRowContext(context.Background(), `SELECT count(*) FROM sqlite_master WHERE name IN ('chats','messages','meta')`).Scan(&n); err != nil || n != 3 {
 		_ = conn.Close()
 		_ = db.Close()
+		_ = f.Close()
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
 	log.Event(logx.EventStoreOpened)
-	return &Reader{db: db, conn: conn, log: log}, nil
+	return &Reader{file: f, db: db, conn: conn, log: log}, nil
 }
 
 // Close closes the database.
@@ -114,7 +132,9 @@ func (r *Reader) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_ = r.conn.Close()
-	return r.db.Close()
+	err := r.db.Close()
+	_ = r.file.Close()
+	return err
 }
 
 func clampLimit(limit int) int {

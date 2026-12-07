@@ -139,3 +139,15 @@ func TestMakefileSignsBothBinariesBeforeTheyAreInstalled(t *testing.T) {
 		t.Error("the helper must be signed before replace-if-changed.sh runs")
 	}
 }
+
+// The testhome tag compiles in a home folder override for tests; release
+// builds must never carry it.
+func TestMakefileNeverBuildsWithTestHomeTag(t *testing.T) {
+	raw, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "testhome") {
+		t.Fatal("the Makefile builds with the testhome tag")
+	}
+}

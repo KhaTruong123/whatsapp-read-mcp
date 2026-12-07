@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -28,12 +29,15 @@ const (
 
 // Queue is media-queue.db, the one file wa-mcp opens read-write.
 type Queue struct {
-	db  *sql.DB
-	log *logx.Logger
+	db   *sql.DB
+	file *os.File
+	log  *logx.Logger
 }
 
 // OpenQueue creates media-queue.db (mode 0600) if needed and applies the schema.
-// The file and its -journal, -wal and -shm siblings must not be links.
+// The file and its -journal, -wal and -shm siblings must not be links. SQLite
+// opens the checked file, never the path, with the journal in memory; a damaged
+// file is emptied, and its requests are asked for again.
 func OpenQueue(path string, log *logx.Logger) (*Queue, error) {
 	root, err := datadir.OpenRootAt(filepath.Dir(path))
 	if err != nil {
@@ -46,27 +50,26 @@ func OpenQueue(path string, log *logx.Logger) (*Queue, error) {
 
 // OpenQueueIn is OpenQueue for a file inside an opened data folder.
 func OpenQueueIn(root *datadir.Root, name string, log *logx.Logger) (*Queue, error) {
-	path, err := prepareSQLiteFile(root, name)
+	db, f, err := openStoreDB(root, name, url.Values{"_txlock": {"immediate"}}, log)
 	if err != nil {
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	db, err := openDB(dsn(path, false, url.Values{"_txlock": {"immediate"}, "_pragma": {"journal_mode(DELETE)"}}, 5000))
-	if err != nil {
-		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
-		return nil, ErrStoreOpen
-	}
-	db.SetMaxOpenConns(1)
 	if err := migrateQueue(db); err != nil {
 		_ = db.Close()
+		_ = f.Close()
 		log.Event(logx.EventStoreOpened, logx.Code(logx.CodeOpenFailed))
 		return nil, ErrStoreOpen
 	}
-	return &Queue{db: db, log: log}, nil
+	return &Queue{db: db, file: f, log: log}, nil
 }
 
-// Close closes the database.
-func (q *Queue) Close() error { return q.db.Close() }
+// Close closes the database and the file.
+func (q *Queue) Close() error {
+	err := q.db.Close()
+	_ = q.file.Close()
+	return err
+}
 
 func (q *Queue) failed() error {
 	q.log.Event(logx.EventMediaEnqueue, logx.Code(logx.CodeWriteFailed))

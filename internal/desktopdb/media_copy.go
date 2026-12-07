@@ -49,7 +49,9 @@ func serveMedia(cfg Config, data *datadir.Root, w *store.Writer, q *store.Queue,
 	if limit <= 0 {
 		limit = DefaultMaxMediaBytes
 	}
-	reader, err := store.OpenReader(cfg.Dir.MessagesDB(), cfg.Log)
+	// The reader shares the writer's checked file; opening messages.db by name
+	// again would follow a link planted since the writer opened it.
+	reader, err := w.OpenReader()
 	if err != nil {
 		return 0, 0, err
 	}

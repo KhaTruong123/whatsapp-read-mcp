@@ -118,6 +118,32 @@ func (r *Root) OpenFile(name string, flag int) (*os.File, error) {
 	return f, nil
 }
 
+// OpenReadOnly opens an existing file inside the folder for reading. Like
+// OpenFile it refuses a link at the last part of the name and a file with more
+// than one hard link, and it changes nothing.
+func (r *Root) OpenReadOnly(name string) (*os.File, error) {
+	info, err := r.r.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !notLinked(info) {
+		return nil, ErrLinked
+	}
+	f, err := r.r.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, ErrLinked
+		}
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !notLinked(opened) || !os.SameFile(info, opened) {
+		_ = f.Close()
+		return nil, ErrLinked
+	}
+	return f, nil
+}
+
 // CheckSQLiteFiles requires that a SQLite file and its -journal, -wal and -shm
 // siblings are each absent or a regular file with one hard link. SQLite opens
 // these by path and follows links, so this runs before every open.
