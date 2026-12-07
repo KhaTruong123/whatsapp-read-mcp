@@ -1,0 +1,201 @@
+package admin
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/allowlist"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
+)
+
+// MaxMatches is how many search results are shown.
+const MaxMatches = 20
+
+// ChatCatalog is the chat-name search used by allow add.
+type ChatCatalog interface {
+	Search(words string, limit int) ([]store.CatalogEntry, error)
+	Close() error
+}
+
+// AllowDeps are the inputs of the allow subcommands.
+type AllowDeps struct {
+	IO            IO
+	AllowlistPath string
+	OpenCatalog   func() (ChatCatalog, error)
+	Now           func() time.Time
+	Zone          *time.Location
+}
+
+func (d AllowDeps) zone() *time.Location {
+	if d.Zone != nil {
+		return d.Zone
+	}
+	return time.Local
+}
+
+func formatDate(ms int64, zone *time.Location) string {
+	if ms <= 0 {
+		return "no messages"
+	}
+	return time.UnixMilli(ms).In(zone).Format("2006-01-02")
+}
+
+// parsePick turns an answer into an index into a list of n items.
+func parsePick(answer string, n int) (int, bool) {
+	i, err := strconv.Atoi(answer)
+	if err != nil || i < 1 || i > n {
+		return 0, false
+	}
+	return i - 1, true
+}
+
+func matchesAll(name string, terms []string) bool {
+	lower := strings.ToLower(name)
+	for _, t := range terms {
+		if !strings.Contains(lower, t) {
+			return false
+		}
+	}
+	return true
+}
+
+// AllowAdd searches chat names, lets the person pick one, and saves it after a typed ALLOW.
+func AllowAdd(d AllowDeps, words string) int {
+	out := d.IO.Out
+	if !d.IO.requireTerminal() {
+		return ExitNoTerminal
+	}
+	if strings.TrimSpace(words) == "" {
+		say(out, "Give at least one word of the chat name.")
+		return ExitFailed
+	}
+	list, err := allowlist.Load(d.AllowlistPath)
+	if err != nil {
+		say(out, "The allowlist file cannot be read. Nothing was changed.")
+		return ExitFailed
+	}
+	cat, err := d.OpenCatalog()
+	if err != nil {
+		say(out, "The message store cannot be opened. Nothing was changed.")
+		return ExitFailed
+	}
+	defer func() { _ = cat.Close() }()
+	matches, err := cat.Search(words, MaxMatches)
+	if err != nil {
+		say(out, "The chat search failed. Nothing was changed.")
+		return ExitFailed
+	}
+	if len(matches) == 0 {
+		say(out, "No chat name matches.")
+		return ExitFailed
+	}
+	zone := d.zone()
+	for i, m := range matches {
+		sayf(out, "%2d. %s (%s, last message %s)\n", i+1, m.Name, m.Kind, formatDate(m.LastMessageAt, zone))
+	}
+	p := newPrompter(d.IO)
+	answer, _ := p.ask("Type the number of the chat to allow (anything else cancels): ")
+	idx, ok := parsePick(answer, len(matches))
+	if !ok {
+		say(out, "Cancelled. Nothing was changed.")
+		return ExitAborted
+	}
+	chosen := matches[idx]
+	for _, e := range list.Chats {
+		if e.JID == chosen.JID {
+			say(out, "This chat is already allowed.")
+			return ExitOK
+		}
+	}
+	sayf(out, "Claude will be able to read every message in %q (%s).\n", chosen.Name, chosen.JID)
+	if !p.confirm(WordAllow) {
+		say(out, "Cancelled. Nothing was changed.")
+		return ExitAborted
+	}
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	list.Chats = append(list.Chats, allowlist.Entry{JID: chosen.JID, Label: chosen.Name, AddedAt: now().Format(time.RFC3339)})
+	if err := allowlist.Save(d.AllowlistPath, list); err != nil {
+		say(out, "The allowlist could not be saved.")
+		return ExitFailed
+	}
+	sayf(out, "Allowed. The allowlist now has %d chat(s).\n", len(list.Chats))
+	return ExitOK
+}
+
+// AllowRemove lists allowlist entries that match the words and removes one after a typed ALLOW.
+func AllowRemove(d AllowDeps, words string) int {
+	out := d.IO.Out
+	if !d.IO.requireTerminal() {
+		return ExitNoTerminal
+	}
+	terms := strings.Fields(strings.ToLower(words))
+	if len(terms) == 0 {
+		say(out, "Give at least one word of the chat name.")
+		return ExitFailed
+	}
+	list, err := allowlist.Load(d.AllowlistPath)
+	if err != nil {
+		say(out, "The allowlist file cannot be read. Nothing was changed.")
+		return ExitFailed
+	}
+	var idxs []int
+	for i, e := range list.Chats {
+		if matchesAll(e.Label, terms) {
+			idxs = append(idxs, i)
+		}
+	}
+	if len(idxs) == 0 {
+		say(out, "No allowed chat matches.")
+		return ExitFailed
+	}
+	for n, i := range idxs {
+		sayf(out, "%2d. %s\n", n+1, list.Chats[i].Label)
+	}
+	p := newPrompter(d.IO)
+	answer, _ := p.ask("Type the number of the chat to remove (anything else cancels): ")
+	pick, ok := parsePick(answer, len(idxs))
+	if !ok {
+		say(out, "Cancelled. Nothing was changed.")
+		return ExitAborted
+	}
+	at := idxs[pick]
+	chosen := list.Chats[at]
+	sayf(out, "Claude will no longer be able to read %q (%s).\n", chosen.Label, chosen.JID)
+	if !p.confirm(WordAllow) {
+		say(out, "Cancelled. Nothing was changed.")
+		return ExitAborted
+	}
+	list.Chats = append(list.Chats[:at], list.Chats[at+1:]...)
+	if err := allowlist.Save(d.AllowlistPath, list); err != nil {
+		say(out, "The allowlist could not be saved.")
+		return ExitFailed
+	}
+	sayf(out, "Removed. The allowlist now has %d chat(s).\n", len(list.Chats))
+	return ExitOK
+}
+
+// AllowList prints label, JID and added date. It needs no terminal: it shows
+// nothing that the list_allowed_chats tool does not show.
+func AllowList(d AllowDeps) int {
+	out := d.IO.Out
+	list, err := allowlist.Load(d.AllowlistPath)
+	if err != nil {
+		if errors.Is(err, allowlist.ErrUnreadable) {
+			say(out, "The allowlist file cannot be read.")
+		}
+		return ExitFailed
+	}
+	if len(list.Chats) == 0 {
+		say(out, "No chat is allowed.")
+		return ExitOK
+	}
+	for _, e := range list.Chats {
+		sayf(out, "%s\t%s\t%s\n", e.Label, e.JID, e.AddedAt)
+	}
+	return ExitOK
+}
