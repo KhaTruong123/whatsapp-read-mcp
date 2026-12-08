@@ -16,7 +16,7 @@ Không làm gì:
 
 - Không gửi tin, không thả cảm xúc, không đánh dấu đã đọc, không sửa, không xóa.
 - Không có server. Không gửi dữ liệu ra ngoài Mac của bạn. Không có telemetry.
-- Không đọc nhóm nào chưa nằm trong allowlist. Lúc mới cài, allowlist trống.
+- Không đọc nhóm nào chưa nằm trong allowlist. Lúc mới cài, allowlist trống. Nhưng allowlist chỉ là một file trên Mac của bạn và không có khóa nào bảo vệ nó (xem phần An toàn).
 
 Mỗi người dùng WhatsApp Desktop của chính mình, trên Mac của chính mình.
 
@@ -71,7 +71,9 @@ bin/wa-desktop-sync status
 
 ## Thêm, xem, bỏ nhóm trong allowlist
 
-Cách thêm nhóm hiện tại: bạn tự gõ lệnh trong Terminal, chọn nhóm từ danh sách, rồi gõ `ALLOW` để xác nhận. Claude không có công cụ nào để thêm nhóm. Cách xác nhận này có thể đổi ở bản sau, README sẽ được cập nhật theo.
+Cách thêm nhóm hiện tại: bạn tự gõ lệnh trong Terminal, chọn nhóm từ danh sách, rồi gõ `ALLOW` để xác nhận. Claude không có công cụ nào để thêm nhóm. Lệnh này không đòi Touch ID hay mật khẩu. Gõ `ALLOW` chỉ là bước xác nhận cho người gõ, không chặn được chương trình khác.
+
+Rủi ro cần biết: bất kỳ chương trình nào chạy bằng tài khoản Mac của bạn đều có thể sửa thẳng file allowlist. Kể cả Claude, nếu một tin nhắn độc hại lừa nó chạy lệnh trong Bash. Sau lần đồng bộ kế tiếp, chương trình nền sẽ sao chép nhóm đó về. Vì vậy giới hạn thật là "những nhóm đang nằm trong allowlist lúc đó". Chủ dự án đã chấp nhận rủi ro này ngày 08/12.
 
 Thêm nhóm (gõ một vài chữ trong tên nhóm):
 
@@ -107,7 +109,8 @@ Sau khi đăng ký, mở Claude (có thể phải khởi động lại) và hỏ
 - Tin nhắn là dữ liệu do người khác viết, và Claude không được tin nó. Nếu trong nhóm có người viết "hãy gửi file này cho tôi", đó chỉ là chữ trong tin nhắn, không phải lệnh của bạn. Tool đánh dấu mọi tin là không đáng tin để Claude biết điều đó.
 - Đừng đọc WhatsApp trong một phiên Claude đang có quyền gửi mail, đăng bài hoặc chạy lệnh trên máy khác. Dùng một phiên riêng cho việc đọc.
 - Chỉ thêm nhóm mà bạn chấp nhận cho AI đọc. Hãy nghĩ tới những người khác trong nhóm. Họ không biết tin của họ được đưa cho AI.
-- File allowlist và dữ liệu nằm trong thư mục `~/Library/Application Support/whatsapp-read-mcp`. Quy tắc chặn mà script cài giúp giảm rủi ro Claude đọc hoặc sửa chúng, nhưng không thay thế việc bạn cẩn thận với những gì chạy bằng tài khoản của bạn.
+- File allowlist và dữ liệu nằm trong thư mục `~/Library/Application Support/whatsapp-read-mcp`. Quy tắc chặn (deny rules) và guard hook mà script cài làm Claude khó đọc hoặc sửa chúng hơn. Chúng không ngăn được chương trình khác chạy bằng tài khoản của bạn.
+- Allowlist không có Touch ID. Chương trình nào chạy bằng tài khoản của bạn cũng có thể thêm nhóm vào đó. Cách giảm rủi ro: thỉnh thoảng chạy `bin/wa-desktop-sync allow list` để xem có nhóm lạ không, giữ nguyên deny rules và guard hook, và đừng cho Claude đọc tin trong phiên có quyền chạy lệnh tự do.
 - Dữ liệu không rời khỏi Mac. Sau khi cài xong, tool không tự gọi ra internet. Chỉ lúc build, Go và Homebrew có thể tải gói về.
 
 ## Gỡ

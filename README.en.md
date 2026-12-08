@@ -15,7 +15,7 @@ Claude never opens WhatsApp Desktop's database. One small program, `wa-desktop-s
 | `bin/wa-desktop-sync install` | Creates the private folder and loads the background job `local.whatsapp-read-mcp.desktop-sync`. |
 | `bin/wa-desktop-sync install --print-plist` | Prints the job file without writing or loading anything. |
 | `bin/wa-desktop-sync uninstall` | Stops the job and deletes its plist. Your data stays. |
-| `bin/wa-desktop-sync allow add <words>` | Finds a chat by name in the catalog from the last sync, then asks you to type `ALLOW`. Terminal only. |
+| `bin/wa-desktop-sync allow add <words>` | Finds a chat by name in the catalog from the last sync, then asks you to type `ALLOW`. Terminal only, no Touch ID or password. |
 | `bin/wa-desktop-sync allow remove <words>` / `allow list` | Stops allowing a chat / shows the allowed chats. |
 | `bin/wa-desktop-sync status` | Shows counts, the state of the last sync (`ok`, `no_full_disk_access`, `source_not_found`, `source_busy`, `schema_changed`), degraded features and the last run time. |
 | `bin/wa-desktop-sync status --schema` | Prints the table and column names found in the Desktop database. Names only. |
@@ -39,6 +39,12 @@ Do not add Terminal or any other program.
 `make build` signs both binaries ad hoc with the hardened runtime (`codesign -s - -o runtime`). The hardened runtime stops another program from injecting code into the helper through `DYLD_INSERT_LIBRARIES`, and the helper holds Full Disk Access. Signing changes the binary's code identity, so grant Full Disk Access after the final build, not before. Run `codesign -dv bin/wa-desktop-sync` and look for `runtime` in the flags if you want to check.
 
 After a rebuild the binary's ad-hoc signature can change, and the grant then stops matching. `status` shows `no_full_disk_access`. The fix is to remove `wa-desktop-sync` from the list and add it again. `make build` replaces `bin/wa-desktop-sync` only when its content changed, so an unchanged build keeps the grant.
+
+### Safety and the allowlist
+
+The private folder holds only chats that are on the allowlist. The allowlist itself is a plain file with no Touch ID or password gate. Any program running as your Mac user can edit it directly, including Claude's Bash tool if a prompt injection in a message steers it. After the next sync the helper copies that chat. So the real limit is "whatever is on the allowlist at the time". The project owner accepted this residual risk on 08/12.
+
+What you can do: run `bin/wa-desktop-sync allow list` now and then and look for chats you did not add. Keep the deny rules and the guard hook that `install.sh` sets up. They make it harder for Claude to read or edit these files, but they do not stop other programs. Do not read WhatsApp in a Claude session that can run commands freely.
 
 ### What wipe does and does not do
 
