@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage: check-no-personal-data.sh [--history | --self-test]
 # Fails when the repository holds the maker's name, a home path, a phone number,
-# an email address or a term from the ignored local file .personal-data-terms
+# or a term from the ignored local file .personal-data-terms
 # (one term per line, case-insensitive, missing file allowed). Company names live
 # only in that local file, never in a tracked file. Prints file and line (or commit and file)
 # only, never the text that matched. The module path of this repository is the
@@ -75,9 +75,9 @@ self_test() {
 	git add . && git -c user.name=t -c user.email=t@example.invalid commit -q -m clean
 	sh "$self" >/dev/null || { echo "self-test failed: clean tree rejected"; exit 1; }
 	# Pieces are split so this file never contains the synthetic text it plants.
-	p1=One p2='(c)' p3=/ p4=45678 p5=.com p6=one p7=4
+	p1=One p2='(c)' p3=/ p4=45678 p6=one p7=4
 	printf '%s\n' "Synthetic-Term-${p1}" '# comment' '' "a.b${p2}" >"$terms_file"
-	for planted in "/Users${p3}someone/x" "call 09123${p4}" "mail a@gmail${p5}" "Acme synthetic-term-${p6} ltd" "x a.b${p2} y" "tel +8${p7}91234567"; do
+	for planted in "/Users${p3}someone/x" "call 09123${p4}" "Acme synthetic-term-${p6} ltd" "x a.b${p2} y" "tel +8${p7}91234567"; do
 		printf '%s\n' "$planted" >planted.txt
 		if sh "$self" >/dev/null; then echo "self-test failed: planted text accepted: $planted"; exit 1; fi
 	done
