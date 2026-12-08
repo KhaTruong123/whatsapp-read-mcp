@@ -5,3 +5,4 @@ bin/
 media/
 logs/
 .env*
+.personal-data-terms
