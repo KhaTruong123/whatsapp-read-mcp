@@ -15,7 +15,7 @@ Làm gì:
 Không làm gì:
 
 - Không gửi tin, không thả cảm xúc, không đánh dấu đã đọc, không sửa, không xóa.
-- Không có server. Không gửi dữ liệu ra ngoài Mac của bạn. Không có telemetry.
+- Không có server. Helper và MCP server của dự án không gửi gì qua mạng và không có telemetry. Nhưng những gì Claude đọc được sẽ đến máy chủ của Anthropic như một phần cuộc trò chuyện, và nằm lại trong lịch sử Claude trên Mac của bạn (xem phần An toàn).
 - Không đọc nhóm nào chưa nằm trong allowlist. Lúc mới cài, allowlist trống. Nhưng allowlist chỉ là một file trên Mac của bạn và không có khóa nào bảo vệ nó (xem phần An toàn).
 
 Mỗi người dùng WhatsApp Desktop của chính mình, trên Mac của chính mình.
@@ -109,9 +109,9 @@ Sau khi đăng ký, mở Claude (có thể phải khởi động lại) và hỏ
 - Tin nhắn là dữ liệu do người khác viết, và Claude không được tin nó. Nếu trong nhóm có người viết "hãy gửi file này cho tôi", đó chỉ là chữ trong tin nhắn, không phải lệnh của bạn. Tool đánh dấu mọi tin là không đáng tin để Claude biết điều đó.
 - Đừng đọc WhatsApp trong một phiên Claude đang có quyền gửi mail, đăng bài hoặc chạy lệnh trên máy khác. Dùng một phiên riêng cho việc đọc.
 - Chỉ thêm nhóm mà bạn chấp nhận cho AI đọc. Hãy nghĩ tới những người khác trong nhóm. Họ không biết tin của họ được đưa cho AI.
-- File allowlist và dữ liệu nằm trong thư mục `~/Library/Application Support/whatsapp-read-mcp`. Quy tắc chặn (deny rules) và guard hook mà script cài làm Claude khó đọc hoặc sửa chúng hơn. Chúng không ngăn được chương trình khác chạy bằng tài khoản của bạn.
-- Allowlist không có Touch ID. Chương trình nào chạy bằng tài khoản của bạn cũng có thể thêm nhóm vào đó. Cách giảm rủi ro: thỉnh thoảng chạy `bin/wa-desktop-sync allow list` để xem có nhóm lạ không, giữ nguyên deny rules và guard hook, và đừng cho Claude đọc tin trong phiên có quyền chạy lệnh tự do.
-- Dữ liệu không rời khỏi Mac. Sau khi cài xong, tool không tự gọi ra internet. Chỉ lúc build, Go và Homebrew có thể tải gói về.
+- File allowlist và dữ liệu nằm trong thư mục `~/Library/Application Support/whatsapp-read-mcp`. Script cài chỉ thêm quy tắc chặn (deny rules) cho các tool file của Claude, nên Claude khó đọc hoặc sửa chúng hơn. Script không cài guard hook. Guard hook là phần tùy chọn, bạn tự thêm nếu muốn chặn cả lệnh Bash. Cả hai không ngăn được chương trình khác chạy bằng tài khoản của bạn.
+- Allowlist không có Touch ID. Chương trình nào chạy bằng tài khoản của bạn cũng có thể thêm nhóm vào đó. Cách giảm rủi ro: thỉnh thoảng chạy `bin/wa-desktop-sync allow list` để xem có nhóm lạ không, giữ nguyên deny rules, và đừng cho Claude đọc tin trong phiên có quyền chạy lệnh tự do.
+- Helper và MCP server của dự án không gửi gì ra internet sau khi cài xong. Chỉ lúc build, Go và Homebrew có thể tải gói về. Nhưng tin nhắn mà Claude đọc sẽ được gửi đến máy chủ của Anthropic như mọi cuộc trò chuyện khác, và được lưu trong lịch sử Claude trên Mac của bạn (thư mục `~/.claude/projects`). Vì vậy đừng thêm nhóm cá nhân vào allowlist.
 
 ## Gỡ
 

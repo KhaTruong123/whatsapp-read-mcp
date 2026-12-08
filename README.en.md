@@ -44,7 +44,7 @@ After a rebuild the binary's ad-hoc signature can change, and the grant then sto
 
 The private folder holds only chats that are on the allowlist. The allowlist itself is a plain file with no Touch ID or password gate. Any program running as your Mac user can edit it directly, including Claude's Bash tool if a prompt injection in a message steers it. After the next sync the helper copies that chat. So the real limit is "whatever is on the allowlist at the time". The project owner accepted this residual risk on 08/12.
 
-What you can do: run `bin/wa-desktop-sync allow list` now and then and look for chats you did not add. Keep the deny rules and the guard hook that `install.sh` sets up. They make it harder for Claude to read or edit these files, but they do not stop other programs. Do not read WhatsApp in a Claude session that can run commands freely.
+What you can do: run `bin/wa-desktop-sync allow list` now and then and look for chats you did not add. Keep the deny rules that `install.sh` sets up. They make it harder for Claude's file tools to read or edit these files, but they do not stop other programs. `install.sh` does not install a guard hook. A hook that also blocks Bash access to these files is optional and you add it yourself. Do not read WhatsApp in a Claude session that can run commands freely.
 
 ### What wipe does and does not do
 

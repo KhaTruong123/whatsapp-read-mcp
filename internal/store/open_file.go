@@ -74,7 +74,9 @@ func dupFile(f *os.File) (*os.File, error) {
 // pooled connection, and confirms SQLite reports the descriptor as its file.
 // The pool may reconnect later; f must stay open until the pool is closed.
 func openOnDescriptor(f *os.File, readOnly bool, extra url.Values) (*sql.DB, error) {
-	db, err := openDB(dsn(descriptorPath(f), readOnly, extra, 5000))
+	db, err := retryCantOpen(func() (*sql.DB, error) {
+		return openDB(dsn(descriptorPath(f), readOnly, extra, 5000))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +92,32 @@ func openOnDescriptor(f *os.File, readOnly bool, extra url.Values) (*sql.DB, err
 		return nil, errNotDescriptor
 	}
 	return db, nil
+}
+
+// cantOpenAttempts is how many times an open is tried when SQLite answers
+// "unable to open database file" for a descriptor path.
+const cantOpenAttempts = 5
+
+// retryCantOpen runs open again when SQLite reports SQLITE_CANTOPEN. SQLite
+// calls lstat on /dev/fd/<n> to resolve the path, and on macOS that call
+// sometimes fails with EBADF for a descriptor that is open, while other
+// threads of the process open or close files. The next try works. Any other
+// error is returned at once.
+func retryCantOpen(open func() (*sql.DB, error)) (*sql.DB, error) {
+	var db *sql.DB
+	var err error
+	for range cantOpenAttempts {
+		db, err = open()
+		if err == nil || !isCantOpen(err) {
+			return db, err
+		}
+	}
+	return nil, err
+}
+
+func isCantOpen(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == 14 // SQLITE_CANTOPEN
 }
 
 // isDamage reports whether SQLite refused the file because its content is
