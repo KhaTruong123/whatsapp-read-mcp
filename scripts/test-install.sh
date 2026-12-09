@@ -124,7 +124,8 @@ check "allowlist is absent or empty" sh -c "[ ! -e '$data/allowlist.json' ] || [
 check "make was called with CGO_ENABLED=0" grep -q "make build CGO_ENABLED=0" "$WA_TEST_LOG"
 check "helper install was called" grep -q "^helper install" "$WA_TEST_LOG"
 check "Full Disk Access pane was opened" grep -q "open x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" "$WA_TEST_LOG"
-check "claude mcp add used user scope and the clone path" grep -q "claude mcp add --scope user whatsapp-read -- $clone/bin/wa-mcp" "$WA_TEST_LOG"
+check "claude mcp add used project-only (local) scope and the clone path" grep -q "claude mcp add --scope local whatsapp-read -- $clone/bin/wa-mcp" "$WA_TEST_LOG"
+check "install left any user-scope registration alone" sh -c "! grep -q 'mcp remove whatsapp-read -s user' '$WA_TEST_LOG' && ! grep -q 'scope user' '$WA_TEST_LOG'"
 check "one MCP entry after two installs" test "$(grep -c '^whatsapp-read ' "$h/.claude-stub-servers")" = 1
 check "install printed the helper path" grep -q "$clone/bin/wa-desktop-sync" "$work/install1.log"
 check "desktop config keeps the other server" grep -q '"other"' "$h/Library/Application Support/Claude/claude_desktop_config.json"
@@ -163,6 +164,18 @@ mkdir -p "$h3/.claude"
 cp "$work/settings.orig" "$h3/.claude/settings.json"
 run_install "$h3" "$work/empty" >/dev/null 2>&1 || true
 check "settings unchanged when stdin is empty" cmp -s "$work/settings.orig" "$h3/.claude/settings.json"
+
+# Choosing "all sessions" registers at user scope; an empty answer keeps the project-only default.
+h5=$(new_home scope.user)
+printf 'y\n2\nn\n\n' >"$work/scope-user"
+: >"$WA_TEST_LOG"
+run_install "$h5" "$work/scope-user" >"$work/install-user-scope.log" 2>&1 || fail "install choosing user scope"
+check "choosing 2 registers at user scope" grep -q "claude mcp add --scope user whatsapp-read -- $clone/bin/wa-mcp" "$WA_TEST_LOG"
+h6=$(new_home scope.default)
+printf 'y\n\nn\n\n' >"$work/scope-default"
+: >"$WA_TEST_LOG"
+run_install "$h6" "$work/scope-default" >"$work/install-default-scope.log" 2>&1 || fail "install with the default scope"
+check "an empty answer registers at local scope" grep -q "claude mcp add --scope local whatsapp-read -- $clone/bin/wa-mcp" "$WA_TEST_LOG"
 
 # 3. Refusals.
 h4=$(new_home refusals)

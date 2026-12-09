@@ -55,6 +55,7 @@ echo "== 2. Gỡ đăng ký với Claude"
 if command -v claude >/dev/null 2>&1; then
 	if ask "Gỡ khỏi Claude Code?"; then
 		claude mcp remove "$SERVER_NAME" -s user >/dev/null 2>&1 || true
+		(cd "$CLONE" && claude mcp remove "$SERVER_NAME" -s local >/dev/null 2>&1 || true)
 	fi
 fi
 

@@ -114,9 +114,26 @@ echo "== 4. Công việc chạy nền"
 echo "== 5. Đăng ký với Claude"
 registered=0
 if command -v claude >/dev/null 2>&1; then
-	if ask "Đăng ký với Claude Code (claude mcp add, phạm vi user)?"; then
-		claude mcp remove "$SERVER_NAME" -s user >/dev/null 2>&1 || true
-		claude mcp add --scope user "$SERVER_NAME" -- "$MCP_BIN"
+	if ask "Đăng ký với Claude Code (claude mcp add)?"; then
+		# The recommended scope loads the tools only in sessions opened in this
+		# folder. User scope loads them in every Claude Code session.
+		scope=local
+		if [ "$YES" = 0 ]; then
+			echo "Đăng ký cho phạm vi nào?"
+			echo "  1) Chỉ dự án này (khuyên dùng): công cụ WhatsApp chỉ có trong phiên Claude Code mở ở thư mục $CLONE"
+			echo "  2) Mọi phiên (user scope): công cụ WhatsApp có trong MỌI phiên Claude Code, kể cả phiên có quyền gửi mail hoặc chạy lệnh tự do"
+			printf 'Chọn 1 hoặc 2 [1]: '
+			IFS= read -r scope_answer || scope_answer=""
+			echo
+			[ "$scope_answer" = 2 ] && scope=user
+		fi
+		(cd "$CLONE" && claude mcp remove "$SERVER_NAME" -s "$scope" >/dev/null 2>&1 || true)
+		(cd "$CLONE" && claude mcp add --scope "$scope" "$SERVER_NAME" -- "$MCP_BIN")
+		if [ "$scope" = local ]; then
+			echo "Đã đăng ký cho dự án này. Để đọc WhatsApp, mở Claude Code trong thư mục: $CLONE"
+		else
+			echo "Đã đăng ký cho mọi phiên Claude Code (user scope)."
+		fi
 		registered=1
 	fi
 fi
