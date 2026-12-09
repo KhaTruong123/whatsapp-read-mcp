@@ -12,7 +12,7 @@ Clone this repository from the URL on its GitHub page (the green Code button), t
 
 ## The background helper (wa-desktop-sync)
 
-Claude never opens WhatsApp Desktop's database. One small program, `wa-desktop-sync`, does that every 60 seconds (and again within seconds when you change the allowlist or ask for a media file). It copies messages only for the chats on your allowlist into a private folder, `~/Library/Application Support/whatsapp-read-mcp`. The MCP server reads only that folder. Names, chat IDs and last-activity times of chats that are not on the allowlist are not stored. The helper deletes such rows if an older build stored them, and compacts the database file so they do not stay behind in free pages.
+Claude never opens WhatsApp Desktop's database. One small program, `wa-desktop-sync`, does that every 60 seconds (and again within seconds when you change the allowlist or ask for a media file). It copies messages only for the chats on your allowlist into a private folder, `~/Library/Application Support/whatsapp-read-mcp`. The MCP server reads only that folder. The background job and `allow add` do read the names of the chats in WhatsApp Desktop to find the allowlisted ones, but only the allowlisted chats are stored or shown to Claude. Names, chat IDs and last-activity times of chats that are not on the allowlist are never stored. The helper deletes such rows if an older build stored them, and compacts the database file so they do not stay behind in free pages.
 
 ### Commands
 

@@ -16,7 +16,7 @@ Không làm gì:
 
 - Không gửi tin, không thả cảm xúc, không đánh dấu đã đọc, không sửa, không xóa.
 - Không có server. Helper và MCP server của dự án không gửi gì qua mạng và không có telemetry. Nhưng những gì Claude đọc được sẽ đến máy chủ của Anthropic như một phần cuộc trò chuyện, và nằm lại trong lịch sử Claude trên Mac của bạn (xem phần An toàn).
-- Không đọc và không lưu nhóm nào chưa nằm trong allowlist: tin nhắn, tên nhóm, mã nhóm (với chat riêng, mã nhóm chính là số điện thoại) và giờ tin cuối chỉ được lưu cho nhóm đã được phép. Lúc mới cài, allowlist trống. Nhưng allowlist chỉ là một file trên Mac của bạn và không có khóa nào bảo vệ nó (xem phần An toàn).
+- Công việc chạy nền và lệnh `allow add` có đọc tên các nhóm trong WhatsApp Desktop để tìm ra nhóm đã được phép, nhưng chỉ lưu và chỉ đưa ra cho Claude những nhóm trong allowlist. Tin nhắn, tên nhóm, mã nhóm (với chat riêng, mã nhóm chính là số điện thoại) và giờ tin cuối của nhóm chưa được phép không bao giờ được lưu. Lúc mới cài, allowlist trống. Nhưng allowlist chỉ là một file trên Mac của bạn và không có khóa nào bảo vệ nó (xem phần An toàn).
 
 Mỗi người dùng WhatsApp Desktop của chính mình, trên Mac của chính mình.
 
