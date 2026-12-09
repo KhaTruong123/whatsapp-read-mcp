@@ -1,172 +1,193 @@
 # whatsapp-read-mcp
 
-Cho Claude đọc một vài nhóm WhatsApp mà bạn chọn. Chỉ đọc, không gửi.
+A read-only MCP server that lets Claude read a few WhatsApp chats that you choose. It can read only. It has no way to send, react, mark as read or change anything on WhatsApp.
 
-Bản tiếng Anh cho người làm kỹ thuật: [README.en.md](README.en.md).
+Not affiliated with WhatsApp or Meta. See [License and disclaimer](#license-and-disclaimer) and [SECURITY.md](SECURITY.md).
 
-## Tool này làm gì và không làm gì
+## What this tool does and does not do
 
-Làm gì:
+What it does:
 
-- Đọc tin nhắn từ app WhatsApp Desktop trên Mac của bạn.
-- Chỉ đọc những nhóm hoặc cuộc trò chuyện bạn tự thêm vào danh sách cho phép (allowlist).
-- Cho Claude bốn việc: xem danh sách nhóm được phép, đọc tin, tìm tin, lấy file ảnh hoặc tài liệu đã tải.
+- Reads messages from the WhatsApp Desktop app on your Mac.
+- Reads only the groups or chats that you add to the allowlist yourself.
+- Gives Claude four abilities: list the allowed chats, read messages, search messages, and fetch a downloaded image or document file.
 
-Không làm gì:
+What it does not do:
 
-- Không gửi tin, không thả cảm xúc, không đánh dấu đã đọc, không sửa, không xóa.
-- Không có server. Helper và MCP server của dự án không gửi gì qua mạng và không có telemetry. Nhưng những gì Claude đọc được sẽ đến máy chủ của Anthropic như một phần cuộc trò chuyện, và nằm lại trong lịch sử Claude trên Mac của bạn (xem phần An toàn).
-- Công việc chạy nền và lệnh `allow add` có đọc tên các nhóm trong WhatsApp Desktop để tìm ra nhóm đã được phép, nhưng chỉ lưu và chỉ đưa ra cho Claude những nhóm trong allowlist. Tin nhắn, tên nhóm, mã nhóm (với chat riêng, mã nhóm chính là số điện thoại) và giờ tin cuối của nhóm chưa được phép không bao giờ được lưu. Lúc mới cài, allowlist trống. Nhưng allowlist chỉ là một file trên Mac của bạn và không có khóa nào bảo vệ nó (xem phần An toàn).
+- It does not send messages, react, mark as read, edit or delete.
+- It has no server. The project's helper and MCP server send nothing over the network and have no telemetry. But whatever Claude reads goes to Anthropic's servers as part of the conversation, and stays in Claude's history on your Mac (see [Safety](#safety)).
+- The background job and the `allow add` command do read the names of the chats in WhatsApp Desktop to find the ones you allowed, but only the chats on the allowlist are stored or shown to Claude. Messages, names, chat IDs (for a private chat, the chat ID is the phone number) and last-activity times of chats that are not allowed are never stored. The helper deletes such rows if an older build stored them, and compacts the database file so they do not stay behind in free pages. The allowlist is empty right after install. But the allowlist is only a file on your Mac and nothing locks it (see [Safety](#safety)).
 
-Mỗi người dùng WhatsApp Desktop của chính mình, trên Mac của chính mình.
+Each person uses their own WhatsApp Desktop, on their own Mac.
 
-## Cần gì
+## Requirements
 
-- Mac chạy macOS 14 trở lên.
-- App WhatsApp Desktop đã cài và đã đăng nhập.
-- Claude Code hoặc Claude Desktop.
-- Homebrew và Command Line Tools. Nếu thiếu Go, script cài sẽ hỏi bạn có muốn cài bằng Homebrew không.
+- A Mac running macOS 14 or later.
+- The WhatsApp Desktop app, installed and signed in.
+- Claude Code or Claude Desktop.
+- Homebrew and Command Line Tools. If Go is missing, the install script asks whether to install it with Homebrew.
 
-## Cài
+## Install
 
-Mở Terminal và chạy:
+Open Terminal and run:
 
 ```
-git clone <địa chỉ repo> whatsapp-read-mcp
+git clone <repo URL> whatsapp-read-mcp
 cd whatsapp-read-mcp
 ./install.sh
 ```
 
-`<địa chỉ repo>` là địa chỉ của chính repo này: mở trang GitHub của repo, bấm nút Code màu xanh rồi chép địa chỉ HTTPS. Nếu chủ dự án đã đăng bản có thẻ (tag), hãy checkout thẻ đó thay vì nhánh `main` (xem phần Cập nhật).
+`<repo URL>` is the address of this repository: open its GitHub page, click the green Code button and copy the HTTPS address. If the maintainer has published a tagged release, check out that tag instead of the `main` branch (see [Updating](#updating)).
 
-Script làm lần lượt các việc sau, và hỏi bạn trước khi đụng vào cấu hình của Claude:
+The script does the following in order, and asks you before it touches Claude's configuration:
 
-1. Kiểm tra máy, app WhatsApp và Go.
-2. Build hai chương trình vào thư mục `bin/`.
-3. Cài công việc chạy nền `local.whatsapp-read-mcp.desktop-sync`. Nó đọc WhatsApp mỗi 60 giây.
-4. Đăng ký tool với Claude Code hoặc Claude Desktop. Với Claude Code, script hỏi bạn chọn phạm vi: "chỉ dự án này" (mặc định, khuyên dùng: công cụ WhatsApp chỉ có trong phiên Claude Code mở ở thư mục của repo) hoặc "mọi phiên" (user scope: công cụ có trong mọi phiên Claude Code, kể cả phiên có quyền gửi mail hoặc chạy lệnh tự do). Claude Desktop thì script chỉ thêm khi bạn gõ y (mặc định là không, và `--yes` cũng không thêm). Lý do: trong Claude Desktop, công cụ WhatsApp có trong mọi cuộc trò chuyện, và quy tắc chặn (deny rules) của Claude Code không áp dụng ở đó. Có bản sao lưu file cấu hình trước khi sửa.
-5. Thêm quy tắc chặn Claude đọc thẳng file dữ liệu của tool. Khuyên bật.
-6. Mở trang Full Disk Access trong System Settings.
+1. Checks the Mac, the WhatsApp app and Go.
+2. Builds two programs into the `bin/` folder.
+3. Installs the background job `local.whatsapp-read-mcp.desktop-sync`. It reads WhatsApp every 60 seconds.
+4. Registers the tool with Claude Code or Claude Desktop. For Claude Code, the script asks you to choose a scope: "this project only" (the default and the recommended choice: the WhatsApp tools load only in Claude Code sessions opened in the repo folder) or "all sessions" (user scope: the tools load in every Claude Code session, including sessions that can send mail or run commands freely). For Claude Desktop, the script adds the tool only when you type y (the default is no, and `--yes` does not add it either). The reason: in Claude Desktop, the WhatsApp tools load in every conversation, and Claude Code's deny rules do not apply there. The config file is backed up before it is changed.
+5. Adds deny rules that stop Claude from reading the tool's data files directly. Recommended.
+6. Opens the Full Disk Access page in System Settings.
 
-Muốn trả lời Y cho mọi câu hỏi: `./install.sh --yes`. Chạy lại script bao nhiêu lần cũng an toàn.
+To answer Y to every question, run `./install.sh --yes`. It is safe to run the script again as many times as you like. `make check` runs the tests, the linter, the secret and personal-data scans, and the install test in a throwaway home folder.
 
-Script không dùng sudo, không đụng tới SIP hay Gatekeeper và không tự cấp Full Disk Access. Nhưng hãy hiểu đúng hệ quả: khi tool đang cài, bất kỳ chương trình nào chạy bằng tài khoản của bạn đều có thể thêm một nhóm vào allowlist và lấy tin của nhóm đó sau tối đa 60 giây. Không có tool, macOS sẽ chặn chương trình ấy. Vì vậy tool này không phải bức tường chống mã độc trên Mac của bạn.
+The script does not use sudo, does not touch SIP or Gatekeeper, and does not grant Full Disk Access by itself. But understand the consequence: while the tool is installed, any program running as your user account can add a chat to the allowlist and get that chat's messages within 60 seconds. Without the tool, macOS would block that program. So this tool is not a wall against malware on your Mac.
 
-### Cấp Full Disk Access
+### Grant Full Disk Access
 
-macOS chặn mọi chương trình đọc dữ liệu của WhatsApp. Bạn cần cho phép đúng một chương trình, và chỉ `wa-desktop-sync`:
+macOS blocks every program from reading WhatsApp's data. You need to allow exactly one program, and only `wa-desktop-sync`:
 
-1. Trong cửa sổ System Settings mà script mở, vào Privacy & Security > Full Disk Access.
-2. Bấm dấu `+`.
-3. Nhấn Cmd-Shift-G, dán đường dẫn `bin/wa-desktop-sync` mà script đã in ra, bấm Open.
-4. Bật công tắc.
+1. Run `make build` if you have not built yet (`./install.sh` does this for you).
+2. In the System Settings window that the script opened, go to Privacy & Security > Full Disk Access and click the `+` button.
+3. Press Cmd-Shift-G, paste the path of `bin/wa-desktop-sync` that the script printed, and click Open.
+4. Switch it on.
 
-Đừng thêm Terminal hay chương trình nào khác.
+Do not add Terminal or any other program.
 
-Hiểu rõ bạn đang cấp gì: Full Disk Access mở toàn bộ dữ liệu được macOS bảo vệ trên máy (Mail, Messages, Safari, thư mục của các app khác), không chỉ WhatsApp. Code của tool chỉ đọc dữ liệu WhatsApp, nhưng quyền gắn với file chương trình, nên một bản build xấu hoặc một bản cập nhật xấu của `wa-desktop-sync` có cùng phạm vi truy cập. Hãy đọc code bạn build trước khi cấp quyền.
+Know what you are granting: Full Disk Access opens all the data that macOS protects on the Mac (Mail, Messages, Safari, the folders of other apps), not only WhatsApp. This tool's code reads only WhatsApp's data, but the permission belongs to the program file, so a bad build or a bad update of `wa-desktop-sync` would have the same reach. Read the code you build before you grant the permission.
 
-Nếu bạn build lại (chạy `make build` hoặc `./install.sh` sau khi code đổi), macOS có thể không nhận quyền cũ nữa. Lúc đó lệnh `status` báo `no_full_disk_access`. Cách sửa: xóa `wa-desktop-sync` khỏi danh sách rồi thêm lại.
+`make build` signs both binaries ad hoc with the hardened runtime (`codesign -s - -o runtime`). The hardened runtime stops another program from injecting code into the helper through `DYLD_INSERT_LIBRARIES`, and the helper holds Full Disk Access. Signing changes the binary's code identity, so grant Full Disk Access after the final build, not before. Run `codesign -dv bin/wa-desktop-sync` and look for `runtime` in the flags if you want to check.
 
-Kiểm tra sau khi cấp quyền (đợi 1 đến 2 phút cho lần đọc đầu):
+If you rebuild (run `make build` or `./install.sh` after the code changed), macOS may no longer recognize the old grant. The `status` command then shows `no_full_disk_access`. The fix: remove `wa-desktop-sync` from the list and add it again. `make build` replaces `bin/wa-desktop-sync` only when its content changed, so an unchanged build keeps the grant.
+
+To check after granting (wait 1 to 2 minutes for the first read):
 
 ```
 bin/wa-desktop-sync status
 ```
 
-## Thêm, xem, bỏ nhóm trong allowlist
+## The background helper (wa-desktop-sync)
 
-Cách thêm nhóm: bạn tự gõ lệnh trong Terminal. Lệnh tìm tên nhóm ngay lúc đó trong dữ liệu WhatsApp Desktop (chỉ đọc, không lưu gì), hiện các kết quả, bạn chọn một nhóm rồi gõ `ALLOW` để xác nhận. Chỉ nhóm bạn chọn được lưu. Claude không có công cụ nào để thêm nhóm. Lệnh này không đòi Touch ID hay mật khẩu. Gõ `ALLOW` chỉ là bước xác nhận cho người gõ, không chặn được chương trình khác.
+Claude never opens WhatsApp Desktop's database. One small program, `wa-desktop-sync`, does that every 60 seconds (and again within seconds when you change the allowlist or ask for a media file). It copies messages only for the chats on your allowlist into a private folder, `~/Library/Application Support/whatsapp-read-mcp`. The MCP server reads only that folder.
 
-Rủi ro cần biết: bất kỳ chương trình nào chạy bằng tài khoản Mac của bạn đều có thể sửa thẳng file allowlist. Kể cả Claude, nếu một tin nhắn độc hại lừa nó chạy lệnh trong Bash. Sau lần đồng bộ kế tiếp, chương trình nền sẽ sao chép nhóm đó về. Vì vậy giới hạn thật là "những nhóm đang nằm trong allowlist lúc đó". Hãy tự xem allowlist định kỳ (xem phần An toàn).
+The helper opens the Desktop database in place and read-only, with no copy on disk. It does this in the background job and in `allow add`. Every other command works from the private folder alone. The helper refuses to run if the private folder is a symbolic link.
 
-Thêm nhóm (gõ một vài chữ trong tên nhóm):
+### Commands
+
+| Command | Does |
+|---|---|
+| `bin/wa-desktop-sync install` | Creates the private folder and loads the background job `local.whatsapp-read-mcp.desktop-sync`. |
+| `bin/wa-desktop-sync install --print-plist` | Prints the job file without writing or loading anything. |
+| `bin/wa-desktop-sync uninstall` | Stops the job and deletes its plist. Your data stays. |
+| `bin/wa-desktop-sync allow add <words>` | Searches chat names in WhatsApp Desktop's database at that moment (read-only, nothing is stored), shows the matches, and after you pick one and type `ALLOW` saves only that chat. Terminal only, no Touch ID or password. Needs the same Full Disk Access as the sync. |
+| `bin/wa-desktop-sync allow remove <words>` / `allow list` | Stops allowing a chat / shows the allowed chats. |
+| `bin/wa-desktop-sync status` | Shows counts, the state of the last sync (`ok`, `no_full_disk_access`, `source_not_found`, `source_busy`, `schema_changed`), degraded features and the last run time. |
+| `bin/wa-desktop-sync status --schema` | Prints the table and column names found in the Desktop database. Names only. |
+| `bin/wa-desktop-sync wipe` | Deletes the private folder and the background job after you type `WIPE`. Terminal only. |
+
+## Add, list and remove chats on the allowlist
+
+How to add a chat: you type the command yourself in Terminal. The command searches for the chat name at that moment in WhatsApp Desktop's data (read-only, nothing is stored), shows the results, you pick one chat and type `ALLOW` to confirm. Only the chat you pick is stored. Claude has no tool to add chats. The command does not ask for Touch ID or a password. Typing `ALLOW` is only a confirmation step for the person typing, and it does not block other programs.
+
+The risk to know: any program running as your Mac user account can edit the allowlist file directly. That includes Claude, if a malicious message tricks it into running a command in Bash. After the next sync, the background job copies that chat. So the real limit is "the chats that are on the allowlist at that moment". Check the allowlist yourself from time to time (see [Safety](#safety)).
+
+Add a chat (type a few words from the chat name):
 
 ```
-bin/wa-desktop-sync allow add <vài chữ trong tên nhóm>
+bin/wa-desktop-sync allow add <a few words from the chat name>
 ```
 
-Xem các nhóm đang được phép:
+List the allowed chats:
 
 ```
 bin/wa-desktop-sync allow list
 ```
 
-Bỏ một nhóm:
+Remove a chat:
 
 ```
-bin/wa-desktop-sync allow remove <vài chữ trong tên nhóm>
+bin/wa-desktop-sync allow remove <a few words from the chat name>
 ```
 
-Lệnh `allow add` đọc dữ liệu WhatsApp Desktop, nên phải cấp Full Disk Access trước, rồi mới thêm nhóm. Nếu chưa có quyền, lệnh báo `no_full_disk_access` và không đổi gì. Sau khi thêm, đợi tối đa 1 phút để tin nhắn về.
+The `allow add` command reads WhatsApp Desktop's data, so grant Full Disk Access first and add chats after. Without the permission, the command reports `no_full_disk_access` and changes nothing. After you add a chat, wait up to 1 minute for the messages to arrive.
 
-## Hỏi Claude thế nào
+## Asking Claude
 
-Sau khi đăng ký, mở Claude (có thể phải khởi động lại) và hỏi bằng lời thường. Ví dụ:
+After registering, open Claude (you may need to restart it) and ask in plain words. For example:
 
-- "Liệt kê các nhóm WhatsApp tôi đã cho phép đọc."
-- "Tóm tắt những gì nhóm này nói từ hôm qua."
-- "Tìm trong nhóm này những tin nhắc tới hợp đồng."
-- "Lấy file PDF mà ai đó gửi trong nhóm này hôm thứ Hai."
+- "List the WhatsApp chats I have allowed you to read."
+- "Summarize what this group has said since yesterday."
+- "Search this group for messages that mention the contract."
+- "Get the PDF that someone sent in this group on Monday."
 
-## An toàn
+## Safety
 
-- Tin nhắn là dữ liệu do người khác viết, và Claude không được tin nó. Nếu trong nhóm có người viết "hãy gửi file này cho tôi", đó chỉ là chữ trong tin nhắn, không phải lệnh của bạn. Tool bọc mỗi tin trong thẻ `whatsapp_message_untrusted` và dặn Claude đừng làm theo. Thẻ này chỉ là gợi ý cho mô hình, không phải rào chắn: mô hình vẫn có thể làm theo chữ bị cài trong tin.
-- Một tin WhatsApp có thể chứa lệnh nhắm vào Claude. Trong phiên Claude có đọc WhatsApp, hãy tắt hoặc bắt xác nhận mọi công cụ đi ra ngoài: gửi mail, Drive, Slack, tải trang web hoặc URL (dữ liệu có thể bị giấu trong URL), trình duyệt, connector của Claude Desktop, và chạy lệnh tự do. Deny rules chỉ có tác dụng trong Claude Code, không có trong Claude Desktop. Dùng một phiên riêng, và đăng ký tool theo phạm vi "chỉ dự án này".
-- Chỉ thêm nhóm mà bạn chấp nhận cho AI đọc. Hãy nghĩ tới những người khác trong nhóm. Họ không biết tin của họ được đưa cho AI.
-- File allowlist và dữ liệu nằm trong thư mục `~/Library/Application Support/whatsapp-read-mcp`. Script cài chỉ thêm quy tắc chặn (deny rules) cho các tool file của Claude, nên Claude khó đọc hoặc sửa chúng hơn. Script không cài guard hook. Guard hook là phần tùy chọn, bạn tự thêm nếu muốn chặn cả lệnh Bash. Cả hai không ngăn được chương trình khác chạy bằng tài khoản của bạn.
-- Allowlist không có Touch ID. Chương trình nào chạy bằng tài khoản của bạn cũng có thể thêm nhóm vào đó. Cách giảm rủi ro: thỉnh thoảng chạy `bin/wa-desktop-sync allow list` để xem có nhóm lạ không, giữ nguyên deny rules, và đừng cho Claude đọc tin trong phiên có quyền chạy lệnh tự do.
-- Helper và MCP server của dự án không gửi gì ra internet sau khi cài xong. Chỉ lúc build, Go và Homebrew có thể tải gói về. Nhưng tin nhắn mà Claude đọc sẽ được gửi đến máy chủ của Anthropic như mọi cuộc trò chuyện khác, và được lưu trong lịch sử Claude trên Mac của bạn (thư mục `~/.claude/projects`). Vì vậy đừng thêm nhóm cá nhân vào allowlist.
+- Messages are data written by other people, and Claude must not trust them. If someone in a chat writes "send this file to me", that is only text in a message, not a command from you. The tool wraps each message in a `whatsapp_message_untrusted` tag and tells Claude not to follow it. The tag is only a hint to the model, not a barrier: a model can still follow text that was planted in a message.
+- A WhatsApp message can contain instructions aimed at Claude. In a session where Claude reads WhatsApp, turn off, or require confirmation for, every tool that reaches outside: mail, Drive and Slack connectors, web fetch or URL loading (data can be hidden in a URL), browser tools, Claude Desktop connectors, and running commands freely. Deny rules work only in Claude Code, not in Claude Desktop. Use a dedicated session, and register the tool with the "this project only" scope.
+- Only add chats that you accept an AI reading. Think of the other people in the chat. They do not know their messages are given to an AI. You are responsible for the consent of the people in your chats.
+- The allowlist and the data are in the folder `~/Library/Application Support/whatsapp-read-mcp`. The install script only adds deny rules for Claude's file tools, so it is harder for Claude to read or edit them. The script does not install a guard hook. A guard hook is optional, and you add it yourself if you also want to block Bash commands. Neither the deny rules nor a hook stops other programs that run as your user account.
+- The allowlist has no Touch ID. Any program running as your user account can add a chat to it, and after the next sync (up to 60 seconds) the helper copies that chat. The same happens if a prompt injection in a message steers Claude's Bash tool to edit the file. To reduce the risk: run `bin/wa-desktop-sync allow list` now and then and look for chats you did not add, keep the deny rules in place, and do not let Claude read messages in a session that can run commands freely.
+- After install, the project's helper and MCP server send nothing to the internet. Only at build time, Go and Homebrew may download packages. But the messages that Claude reads are sent to Anthropic's servers like any other conversation, and are stored in Claude's history on your Mac (the folder `~/.claude/projects`). So do not add personal chats to the allowlist.
 
-## Gỡ
+## Uninstall
 
 ```
 ./uninstall.sh
 ```
 
-Script sẽ:
+The script:
 
-1. Chạy `wipe`: xóa công việc chạy nền và toàn bộ dữ liệu của tool. Bạn phải tự gõ `WIPE` để xác nhận, kể cả khi dùng `--yes`.
-2. Hỏi rồi gỡ tool khỏi Claude Code, Claude Desktop và các quy tắc chặn (có bản sao lưu trước khi sửa file).
+1. Runs `wipe`: deletes the background job and all of the tool's data. You must type `WIPE` yourself to confirm, even when you use `--yes`. Wipe stops and removes the background job, then deletes the private folder (messages, catalog, media queue, media files, logs) and prints how many files and MB it removed. It does not touch WhatsApp Desktop or its data, and it creates no linked device, so your phone's Linked Devices list does not change.
+2. Asks, then removes the tool from Claude Code, Claude Desktop and the deny rules (the files are backed up before they are changed).
 
-Việc cuối bạn tự làm: vào System Settings > Privacy & Security > Full Disk Access, chọn `wa-desktop-sync` và bấm dấu trừ. Script không thể tự rút quyền này.
+The last step is yours: go to System Settings > Privacy & Security > Full Disk Access, select `wa-desktop-sync` and click the minus button. The script cannot take back this permission.
 
-Gỡ không đụng vào app WhatsApp hay dữ liệu của nó. Thư mục tải về không bị xóa, bạn kéo vào thùng rác nếu muốn.
+Uninstall does not touch the WhatsApp app or its data. The folder you cloned is not deleted. Drag it to the Trash if you want it gone.
 
-Những thứ `wipe` không xóa:
+What `wipe` does not delete:
 
-- Lịch sử Claude trong `~/.claude/projects`, nơi nằm mọi tin nhắn mà Claude đã đọc. Bạn tự xóa nếu muốn.
-- Bản sao lưu Time Machine hoặc bản sao lưu khác của thư mục dữ liệu `~/Library/Application Support/whatsapp-read-mcp`.
-- Các bản sao lưu cấu hình `*.bak-whatsapp-read-*` mà `install.sh` tạo cạnh file cấu hình của Claude. Chúng chỉ chứa cấu hình.
+- Claude's own history in `~/.claude/projects`, which holds every message that Claude has read. Delete it yourself if you want it gone.
+- Time Machine or other backups of the data folder `~/Library/Application Support/whatsapp-read-mcp`.
+- The config backups `*.bak-whatsapp-read-*` that `install.sh` made next to Claude's config files. They hold configuration only.
 
-File `messages.db` không được mã hóa. Quyền 0600 chỉ chặn các tài khoản người dùng khác trên Mac.
+The file `messages.db` is not encrypted. Its mode 0600 only keeps out other user accounts on the Mac.
 
-## Cập nhật
+## Updating
 
-Cập nhật là `git pull` rồi `./install.sh`, và script build lại chương trình. Sau khi build lại, macOS có thể đòi cấp lại Full Disk Access, và quyền đó thuộc về bất kỳ code nào nằm trong commit mới. Trước khi build lại và cấp lại quyền, hãy kiểm tra bạn đang ở thẻ (tag) hoặc commit nào và đọc xem có gì thay đổi (`git log`, `git diff` giữa bản cũ và bản mới). Nên checkout một bản có thẻ, đừng lấy đầu nhánh `main`. Chủ dự án sẽ đăng các thẻ có chữ ký. Trước đó, bạn tự kiểm tra commit.
+Updating means `git pull` and then `./install.sh`, and the script rebuilds the programs. After a rebuild macOS may ask you to grant Full Disk Access again, and that grant goes to whatever code is in the new commit. Before you rebuild and re-grant, check which tag or commit you are on and read what changed (`git log` and `git diff` between the old and the new version). Check out a tagged release, not the tip of `main`. The maintainer will publish signed tags. Until then, verify the commit yourself.
 
-## Khi WhatsApp cập nhật và tool báo không đọc được
+## When WhatsApp updates and the tool says it cannot read
 
-Đôi khi một bản WhatsApp mới đổi cấu trúc dữ liệu. Khi đó `status` báo `schema_changed`, và tool dừng đọc. Đây là chủ ý: dừng sạch còn hơn đọc sai. Chờ bản sửa rồi cập nhật (xem phần Cập nhật).
+Sometimes a new WhatsApp version changes the data structure. Then `status` shows `schema_changed` and the tool stops reading. This is on purpose: stopping cleanly is better than reading wrong data. Wait for a fix and then update (see [Updating](#updating)).
 
-Các trạng thái khác của `status`:
+The other `status` states:
 
-| Trạng thái | Nghĩa là |
+| State | Meaning |
 |---|---|
-| `ok` | Đang đọc bình thường. |
-| `no_full_disk_access` | Chưa cấp quyền, hoặc quyền không còn khớp sau khi build lại. |
-| `source_not_found` | Không thấy dữ liệu WhatsApp Desktop. App đã cài và đăng nhập chưa? |
-| `source_busy` | WhatsApp đang ghi dữ liệu. Tool tự thử lại ở lần sau. |
-| `schema_changed` | WhatsApp đổi cấu trúc dữ liệu. Chờ bản sửa. |
+| `ok` | Reading normally. |
+| `no_full_disk_access` | The permission is not granted, or it no longer matches after a rebuild. |
+| `source_not_found` | WhatsApp Desktop's data was not found. Is the app installed and signed in? |
+| `source_busy` | WhatsApp is writing its data. The tool retries on the next run. |
+| `schema_changed` | WhatsApp changed its data structure. Wait for a fix. |
 
-## Giới hạn
+## Limits
 
-- Tool chỉ đọc những gì app WhatsApp Desktop đang có trên Mac. Tin cũ mà app chưa tải về thì không có.
-- App WhatsApp Desktop phải đã đăng nhập. Nếu đăng xuất, tool không có gì để đọc.
-- Chỉ chạy trên Mac, mỗi người một bản cài riêng.
-- Giờ của tin nhắn mặc định hiển thị theo múi giờ Asia/Saigon (UTC+7).
+- The tool reads only what the WhatsApp Desktop app has on the Mac. Old messages that the app has not downloaded are not there.
+- WhatsApp Desktop must be signed in. If it is signed out, the tool has nothing to read.
+- It runs only on a Mac, and each person has their own install.
+- Message times are shown in the Asia/Saigon time zone (UTC+7) by default.
 
-## Giấy phép và miễn trừ
+## License and disclaimer
 
-Giấy phép [MIT](LICENSE). Lời ghi công cho hai dự án MIT đã cho ý tưởng nằm trong [NOTICE](NOTICE): [diegopetrucci/whatsapp-mcp](https://github.com/diegopetrucci/whatsapp-mcp) và [erineland/whatsapp-readonly-mcp](https://github.com/erineland/whatsapp-readonly-mcp). Cách báo lỗi bảo mật và giới hạn đã biết: [SECURITY.md](SECURITY.md).
+Licensed under the [MIT License](LICENSE). Credit for the two MIT projects that gave the idea is in [NOTICE](NOTICE): [diegopetrucci/whatsapp-mcp](https://github.com/diegopetrucci/whatsapp-mcp) and [erineland/whatsapp-readonly-mcp](https://github.com/erineland/whatsapp-readonly-mcp). How to report a security problem and the known limits: [SECURITY.md](SECURITY.md).
 
-Dự án này không liên kết với WhatsApp hay Meta, và không được họ bảo trợ. Phần mềm được cung cấp nguyên trạng, không bảo hành. Bạn tự chịu trách nhiệm về cách dùng, về việc tuân thủ điều khoản của WhatsApp, và về sự đồng ý của những người trong các cuộc trò chuyện bạn cho phép đọc.
+This project is not affiliated with, endorsed by or sponsored by WhatsApp or Meta. WhatsApp is a trademark of its owner. The software is provided as is, with no warranty of any kind. You are responsible for how you use it, for following WhatsApp's terms, and for the consent of the people in the chats you allow to be read.

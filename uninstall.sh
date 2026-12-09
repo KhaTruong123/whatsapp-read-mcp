@@ -9,11 +9,11 @@ for arg in "$@"; do
 	case "$arg" in
 	--yes | -y) YES=1 ;;
 	-h | --help)
-		echo "Cách dùng: ./uninstall.sh [--yes]"
+		echo "Usage: ./uninstall.sh [--yes]"
 		exit 0
 		;;
 	*)
-		echo "Không hiểu tùy chọn: $arg" >&2
+		echo "Unknown option: $arg" >&2
 		exit 2
 		;;
 	esac
@@ -44,16 +44,16 @@ ask() {
 	esac
 }
 
-echo "== 1. Xóa dữ liệu và công việc chạy nền"
+echo "== 1. Deleting the data and the background job"
 if [ -x "$HELPER" ]; then
-	"$HELPER" wipe || { echo "Dừng: chưa xóa dữ liệu (wipe không hoàn tất). Chạy lại ./uninstall.sh khi sẵn sàng." >&2; exit 1; }
+	"$HELPER" wipe || { echo "Stopped: the data was not deleted (wipe did not finish). Run ./uninstall.sh again when you are ready." >&2; exit 1; }
 else
-	echo "Không thấy $HELPER. Bỏ qua bước xóa dữ liệu. Nếu đã cài, build lại (make build) rồi chạy lại ./uninstall.sh"
+	echo "$HELPER not found. Skipping the data deletion. If it was installed, rebuild (make build) and run ./uninstall.sh again."
 fi
 
-echo "== 2. Gỡ đăng ký với Claude"
+echo "== 2. Removing the registration from Claude"
 if command -v claude >/dev/null 2>&1; then
-	if ask "Gỡ khỏi Claude Code?"; then
+	if ask "Remove from Claude Code?"; then
 		claude mcp remove "$SERVER_NAME" -s user >/dev/null 2>&1 || true
 		(cd "$CLONE" && claude mcp remove "$SERVER_NAME" -s local >/dev/null 2>&1 || true)
 	fi
@@ -68,11 +68,11 @@ if command -v go >/dev/null 2>&1; then
 	fi
 fi
 if [ "$config_tool_ready" = 1 ]; then
-	if [ -f "$DESKTOP_CONFIG" ] && ask "Gỡ khỏi Claude Desktop (có bản sao lưu trước)?"; then
+	if [ -f "$DESKTOP_CONFIG" ] && ask "Remove from Claude Desktop (backed up first)?"; then
 		echo "Claude Desktop: $("$CONFIG_TOOL" server-remove "$DESKTOP_CONFIG" "$SERVER_NAME")"
 	fi
-	if [ -f "$SETTINGS" ] && ask "Gỡ các quy tắc chặn khỏi $SETTINGS (có bản sao lưu trước)?"; then
-		echo "Quy tắc chặn: $("$CONFIG_TOOL" deny-remove "$SETTINGS" \
+	if [ -f "$SETTINGS" ] && ask "Remove the deny rules from $SETTINGS (backed up first)?"; then
+		echo "Deny rules: $("$CONFIG_TOOL" deny-remove "$SETTINGS" \
 			"Read(/$DATA_DIR/*.db*)" \
 			"Read(/$DATA_DIR/allowlist.json)" \
 			"Read(/$DATA_DIR/logs/**)" \
@@ -81,9 +81,9 @@ if [ "$config_tool_ready" = 1 ]; then
 			"Read(/$CONTAINER/**)")"
 	fi
 else
-	echo "Không có Go để sửa file cấu hình. Tự gỡ mục $SERVER_NAME trong $DESKTOP_CONFIG và các quy tắc chặn trong $SETTINGS nếu có."
+	echo "Go is not available to edit the config files. Remove the $SERVER_NAME entry in $DESKTOP_CONFIG and the deny rules in $SETTINGS yourself, if present."
 fi
 
-echo "== 3. Việc cuối bạn tự làm"
-echo "Mở System Settings > Privacy & Security > Full Disk Access, chọn wa-desktop-sync, bấm dấu trừ."
-echo "Thư mục này ($CLONE) không bị xóa. Muốn xóa hẳn thì kéo vào thùng rác."
+echo "== 3. The last step is yours"
+echo "Open System Settings > Privacy & Security > Full Disk Access, select wa-desktop-sync and click the minus button."
+echo "This folder ($CLONE) is not deleted. To remove it completely, drag it to the Trash."

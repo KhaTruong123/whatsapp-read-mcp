@@ -121,7 +121,7 @@ check "--yes made no Claude Desktop backup" sh -c "[ -z \"\$(find '$h/Library/Ap
 # Only an explicit y adds the server to Claude Desktop.
 printf 'y\n1\ny\ny\n\n' >"$work/desktop-yes"
 if run_install "$h" "$work/desktop-yes" >"$work/install3.log" 2>&1; then ok "install answering y for Claude Desktop exits 0"; else fail "install answering y for Claude Desktop"; cat "$work/install3.log"; fi
-check "the Desktop question explains the risk" grep -q "MỌI cuộc trò chuyện" "$work/install3.log"
+check "the Desktop question explains the risk" grep -q "EVERY conversation" "$work/install3.log"
 
 data="$h/Library/Application Support/whatsapp-read-mcp"
 plist="$h/Library/LaunchAgents/local.whatsapp-read-mcp.desktop-sync.plist"
