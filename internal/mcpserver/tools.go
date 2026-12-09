@@ -52,7 +52,7 @@ func lengthBetween(minimum, maximum int) func(*jsonschema.Schema) {
 func (s *Server) registerTools() {
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name: "list_allowed_chats",
-		Description: "List the WhatsApp chats the user has put on their allowlist, with the label they gave each, the kind (group, direct, other), the time of the latest message and the stored message count. Only these chats can be read." +
+		Description: "List the WhatsApp chats the user has put on their allowlist, with the WhatsApp chat name as label (other members may be able to change it), the kind (group, direct, other), the time of the latest message and the stored message count. Only these chats can be read." +
 			readerWarning,
 		InputSchema: schemaFor[listIn](nil),
 		Annotations: readAnnotations("List allowed WhatsApp chats", false),
@@ -98,7 +98,7 @@ type listIn struct{}
 
 type chatOut struct {
 	Chat          string `json:"chat" jsonschema:"chat id (JID)"`
-	Label         string `json:"label" jsonschema:"the label the user gave the chat"`
+	Label         string `json:"label" jsonschema:"the WhatsApp chat name (other members may be able to change it)"`
 	Kind          string `json:"kind"`
 	LastMessageAt string `json:"last_message_at" jsonschema:"Saigon time, empty when the chat has no stored message"`
 	MessageCount  int    `json:"message_count"`

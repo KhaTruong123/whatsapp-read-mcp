@@ -112,8 +112,9 @@ func (s *Server) mediaQueue() (*store.Queue, error) {
 	return q, nil
 }
 
-// labels maps allowlisted chat ids to the labels the user confirmed. The live
-// group subject is never shown, because a group admin can rename a group.
+// labels maps allowlisted chat ids to the chat name saved when the chat was
+// allowed. The live group subject is never shown, because a group admin can
+// rename a group.
 func (s *Server) labels() map[string]string {
 	out := map[string]string{}
 	l, err := allowlist.Load(s.dir.AllowlistFile())
