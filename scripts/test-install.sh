@@ -116,6 +116,13 @@ cp "$h/.claude/settings.json" "$work/settings.orig"
 if run_install "$h" "$work/empty" --yes >"$work/install1.log" 2>&1; then ok "first install --yes exits 0"; else fail "first install --yes"; cat "$work/install1.log"; fi
 if run_install "$h" "$work/empty" --yes >"$work/install2.log" 2>&1; then ok "second install --yes exits 0"; else fail "second install --yes"; cat "$work/install2.log"; fi
 
+check "--yes did not touch the Claude Desktop config" cmp -s "$work/desktop.orig" "$h/Library/Application Support/Claude/claude_desktop_config.json"
+check "--yes made no Claude Desktop backup" sh -c "[ -z \"\$(find '$h/Library/Application Support/Claude' -name '*bak-whatsapp-read*')\" ]"
+# Only an explicit y adds the server to Claude Desktop.
+printf 'y\n1\ny\ny\n\n' >"$work/desktop-yes"
+if run_install "$h" "$work/desktop-yes" >"$work/install3.log" 2>&1; then ok "install answering y for Claude Desktop exits 0"; else fail "install answering y for Claude Desktop"; cat "$work/install3.log"; fi
+check "the Desktop question explains the risk" grep -q "MỌI cuộc trò chuyện" "$work/install3.log"
+
 data="$h/Library/Application Support/whatsapp-read-mcp"
 plist="$h/Library/LaunchAgents/local.whatsapp-read-mcp.desktop-sync.plist"
 check "data folder exists with mode 700" test "$(stat -f %Lp "$data")" = 700

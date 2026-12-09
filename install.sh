@@ -2,9 +2,10 @@
 # One-command install for one Mac and one user. Usage: ./install.sh [--yes]
 #
 # It builds the two programs, sets up the background job, and (after asking)
-# registers the MCP server with Claude and adds deny rules for the data files.
+# registers the MCP server with Claude Code and adds deny rules for the data
+# files. Claude Desktop is added only on an explicit y, never by --yes.
 # It never uses sudo, never turns off a macOS protection, and never grants Full
-# Disk Access itself. --yes answers every question with the recommended answer.
+# Disk Access itself. --yes answers every question with the recommended answer (No for Claude Desktop).
 # WA_INSTALL_APP_PATH changes where the WhatsApp app is looked for; tests use it.
 set -euo pipefail
 
@@ -54,6 +55,26 @@ ask() {
 	fi
 	case "$answer" in
 	"" | y | Y | yes | YES) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# ask_default_no QUESTION: the recommended answer is N. --yes and an empty
+# answer both mean no, so only an explicit y or yes changes anything.
+ask_default_no() {
+	if [ "$YES" = 1 ]; then
+		echo "$1 [y/N] -> N (--yes không tự thêm mục này)"
+		return 1
+	fi
+	printf '%s [y/N] ' "$1"
+	local answer
+	if ! IFS= read -r answer; then
+		echo
+		echo "(không có câu trả lời, bỏ qua)"
+		return 1
+	fi
+	case "$answer" in
+	y | Y | yes | YES) return 0 ;;
 	*) return 1 ;;
 	esac
 }
@@ -138,7 +159,8 @@ if command -v claude >/dev/null 2>&1; then
 	fi
 fi
 if [ -f "$DESKTOP_CONFIG" ]; then
-	if ask "Thêm vào Claude Desktop ($DESKTOP_CONFIG, có bản sao lưu trước)?"; then
+	echo "Lưu ý: trong Claude Desktop, công cụ WhatsApp có trong MỌI cuộc trò chuyện, và quy tắc chặn (deny rules) của Claude Code không áp dụng ở đó."
+	if ask_default_no "Thêm vào Claude Desktop ($DESKTOP_CONFIG, có bản sao lưu trước)?"; then
 		result=$("$CONFIG_TOOL" server-add "$DESKTOP_CONFIG" "$SERVER_NAME" "$MCP_BIN")
 		echo "Claude Desktop: $result"
 		registered=1

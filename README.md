@@ -44,7 +44,7 @@ Script làm lần lượt các việc sau, và hỏi bạn trước khi đụng 
 1. Kiểm tra máy, app WhatsApp và Go.
 2. Build hai chương trình vào thư mục `bin/`.
 3. Cài công việc chạy nền `local.whatsapp-read-mcp.desktop-sync`. Nó đọc WhatsApp mỗi 60 giây.
-4. Đăng ký tool với Claude Code hoặc Claude Desktop. Với Claude Code, script hỏi bạn chọn phạm vi: "chỉ dự án này" (mặc định, khuyên dùng: công cụ WhatsApp chỉ có trong phiên Claude Code mở ở thư mục của repo) hoặc "mọi phiên" (user scope: công cụ có trong mọi phiên Claude Code, kể cả phiên có quyền gửi mail hoặc chạy lệnh tự do). Có bản sao lưu file cấu hình trước khi sửa.
+4. Đăng ký tool với Claude Code hoặc Claude Desktop. Với Claude Code, script hỏi bạn chọn phạm vi: "chỉ dự án này" (mặc định, khuyên dùng: công cụ WhatsApp chỉ có trong phiên Claude Code mở ở thư mục của repo) hoặc "mọi phiên" (user scope: công cụ có trong mọi phiên Claude Code, kể cả phiên có quyền gửi mail hoặc chạy lệnh tự do). Claude Desktop thì script chỉ thêm khi bạn gõ y (mặc định là không, và `--yes` cũng không thêm). Lý do: trong Claude Desktop, công cụ WhatsApp có trong mọi cuộc trò chuyện, và quy tắc chặn (deny rules) của Claude Code không áp dụng ở đó. Có bản sao lưu file cấu hình trước khi sửa.
 5. Thêm quy tắc chặn Claude đọc thẳng file dữ liệu của tool. Khuyên bật.
 6. Mở trang Full Disk Access trong System Settings.
 
