@@ -9,7 +9,6 @@ import (
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/allowlist"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
-	"github.com/KhaTruong123/whatsapp-read-mcp/internal/testfixture"
 )
 
 // hostileName tries to clear the screen, move the cursor, ring the bell, end
@@ -29,18 +28,10 @@ func requireNoControlBytes(t *testing.T, out string) {
 }
 
 func TestAllowAddShowsGroupNameControlCharactersAsText(t *testing.T) {
-	f := testfixture.New(t, nil)
-	w, err := store.OpenWriter(f.Dir.MessagesDB(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.UpsertChat(store.Chat{JID: "300000000001@g.us", Name: hostileName, Kind: "group", LastMessageAt: 5}); err != nil {
-		t.Fatal(err)
-	}
-	_ = w.Close()
+	hostile := []store.CatalogEntry{{JID: "300000000001@g.us", Name: hostileName, Kind: "group", LastMessageAt: 5}}
 	io, out := termIO("1\nno\n", true)
 	d := AllowDeps{IO: io, AllowlistPath: filepath.Join(t.TempDir(), "a.json"), Zone: time.UTC,
-		OpenCatalog: func() (ChatCatalog, error) { return store.OpenCatalog(f.Dir.MessagesDB(), nil) }}
+		FindChats: func(words string, limit int) ([]store.CatalogEntry, error) { return findIn(hostile, words, limit), nil }}
 	AllowAdd(d, "Team")
 	requireNoControlBytes(t, out.String())
 	if !strings.Contains(out.String(), "[U+001B]") {

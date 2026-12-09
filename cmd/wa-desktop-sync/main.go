@@ -2,10 +2,10 @@
 // own database into this tool's private folder. launchd runs "sync" in the
 // background; the other subcommands are for the person at a terminal.
 //
-// Only "sync" opens the Desktop database. A terminal does not hold Full Disk
-// Access, so every subcommand that runs there works from the private folder
-// alone: allow searches the chat-name catalog that the last sync wrote, and
-// status reads what the last sync recorded.
+// Only "sync" and "allow add" open the Desktop database, and both open it
+// read-only in place. "allow add" searches chat names there at the moment you
+// ask and stores only the chat you pick. Every other subcommand works from the
+// private folder alone: status reads what the last sync recorded.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/admin"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/datadir"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/launchd"
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
@@ -123,12 +124,12 @@ func allowCmd(e helperEnv, args []string) int {
 	d := admin.AllowDeps{
 		IO:            e.IO,
 		AllowlistPath: e.Dir.AllowlistFile(),
-		OpenCatalog: func() (admin.ChatCatalog, error) {
-			c, err := store.OpenCatalog(e.Dir.MessagesDB(), nil)
+		FindChats: func(words string, limit int) ([]store.CatalogEntry, error) {
+			found, err := desktopdb.SearchChats(e.SourcePath, words, limit)
 			if err != nil {
-				return nil, err
+				return nil, &admin.FindError{State: desktopdb.StateOf(err)}
 			}
-			return c, nil
+			return found, nil
 		},
 		Now:  e.Now,
 		Zone: e.Zone,

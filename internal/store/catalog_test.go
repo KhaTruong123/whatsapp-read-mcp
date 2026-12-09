@@ -13,44 +13,6 @@ import (
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/testfixture"
 )
 
-func TestCatalogSearchMatchesNameWordsCaseInsensitive(t *testing.T) {
-	f := testfixture.New(t, nil)
-	c, err := store.OpenCatalog(f.Dir.MessagesDB(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = c.Close() }()
-
-	got, err := c.Search("allowed GROUP", 20)
-	if err != nil || len(got) != 1 || got[0].JID != testfixture.AllowedJID {
-		t.Fatalf("search = %+v, %v", got, err)
-	}
-	got, err = c.Search("group", 20)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("one word search = %+v, %v", got, err)
-	}
-	got, _ = c.Search("zzz", 20)
-	if len(got) != 0 {
-		t.Fatalf("unmatched search = %+v", got)
-	}
-	if _, err := c.Search("   ", 20); err == nil {
-		t.Fatal("blank search must fail")
-	}
-}
-
-func TestCatalogSearchHonoursLimit(t *testing.T) {
-	f := testfixture.New(t, nil)
-	c, err := store.OpenCatalog(f.Dir.MessagesDB(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = c.Close() }()
-	got, err := c.Search("o", 1)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("limit 1 gave %d rows, err %v", len(got), err)
-	}
-}
-
 func TestCatalogStatsAndMeta(t *testing.T) {
 	f := testfixture.New(t, nil)
 	w, err := store.OpenWriter(f.Dir.MessagesDB(), nil)
@@ -93,7 +55,7 @@ func TestCatalogIsReadOnly(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	// The type exposes no write method; this checks the file stays unchanged after use.
 	before, _ := os.ReadFile(f.Dir.MessagesDB())
-	_, _ = c.Search("group", 5)
+	_, _ = c.Stats([]string{testfixture.AllowedJID})
 	after, _ := os.ReadFile(f.Dir.MessagesDB())
 	if string(before) != string(after) {
 		t.Fatal("catalog use changed messages.db")

@@ -5,14 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"sort"
-	"strings"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/logx"
 )
-
-// ErrNoSearchWords is returned when a catalog search has no usable word.
-var ErrNoSearchWords = errors.New("store: no search words")
 
 // CatalogEntry is one chat as the admin CLI lists it. It carries no message text.
 type CatalogEntry struct {
@@ -28,10 +23,10 @@ type ChatStat struct {
 	NewestAt     int64
 }
 
-// Catalog opens messages.db read-only for the admin CLI: it searches chat
-// names before a chat is allowed, and reports counts for status. It is
-// deliberately a separate type from Reader: Reader needs an allowlist scope,
-// Catalog does not, so the MCP server must never use it (a test enforces that).
+// Catalog opens messages.db read-only for the admin CLI and reports counts for
+// status. It is deliberately a separate type from Reader: Reader needs an
+// allowlist scope, Catalog does not, so the MCP server must never use it (a
+// test enforces that).
 type Catalog struct {
 	db   *sql.DB
 	file *os.File
@@ -67,47 +62,6 @@ func (c *Catalog) Close() error {
 	err := c.db.Close()
 	_ = c.file.Close()
 	return err
-}
-
-// Search returns chats whose name contains every word (case-insensitive),
-// newest activity first, at most limit rows.
-func (c *Catalog) Search(words string, limit int) ([]CatalogEntry, error) {
-	terms := strings.Fields(strings.ToLower(words))
-	if len(terms) == 0 {
-		return nil, ErrNoSearchWords
-	}
-	rows, err := c.db.QueryContext(context.Background(),
-		`SELECT jid, COALESCE(name,''), COALESCE(kind,'other'), COALESCE(last_message_at,0) FROM chats ORDER BY last_message_at DESC, jid`)
-	if err != nil {
-		return nil, ErrStoreQuery
-	}
-	defer func() { _ = rows.Close() }()
-	var out []CatalogEntry
-	for rows.Next() {
-		var e CatalogEntry
-		if err := rows.Scan(&e.JID, &e.Name, &e.Kind, &e.LastMessageAt); err != nil {
-			return nil, ErrStoreQuery
-		}
-		lower := strings.ToLower(e.Name)
-		match := true
-		for _, t := range terms {
-			if !strings.Contains(lower, t) {
-				match = false
-				break
-			}
-		}
-		if match {
-			out = append(out, e)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, ErrStoreQuery
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].LastMessageAt > out[j].LastMessageAt })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
 }
 
 // Stats returns the message count and newest message time of each chat.

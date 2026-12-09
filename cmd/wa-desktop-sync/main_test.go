@@ -83,27 +83,48 @@ func TestInstallKeepsAnExistingAllowlist(t *testing.T) {
 	}
 }
 
-func TestAllowAddSearchesCatalogWithoutSourceAccess(t *testing.T) {
+func TestAllowAddSearchesTheDesktopDatabaseAndStoresOnlyTheChoice(t *testing.T) {
+	h := newHarness(t, "1\nALLOW\n", true, false)
+	db, err := sql.Open("sqlite", h.SourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE ZWACHATSESSION (Z_PK INTEGER PRIMARY KEY, ZCONTACTJID VARCHAR, ZPARTNERNAME VARCHAR, ZSESSIONTYPE INTEGER)`,
+		`CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY, ZCHATSESSION INTEGER, ZMESSAGEDATE TIMESTAMP)`,
+		`INSERT INTO ZWACHATSESSION VALUES (1, '100000000001@g.us', 'Synthetic Group', 1)`,
+		`INSERT INTO ZWACHATSESSION VALUES (2, '100000000002@g.us', 'Other Synthetic', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	if code := h.run("allow", "add", "synthetic group"); code != 0 {
+		t.Fatalf("exit = %d, output %q", code, h.out.String())
+	}
+	list, err := allowlist.Load(h.Dir.AllowlistFile())
+	if err != nil || len(list.Chats) != 1 || list.Chats[0].JID != "100000000001@g.us" {
+		t.Fatalf("allowlist = %+v, %v", list, err)
+	}
+	if _, err := os.Stat(h.Dir.MessagesDB()); err == nil && strings.Contains(readFile(t, h.Dir.MessagesDB()), "Other Synthetic") {
+		t.Fatal("a chat that was not chosen reached the store")
+	}
+}
+
+func TestAllowAddSaysSoWhenTheDesktopDatabaseCannotBeRead(t *testing.T) {
 	h := newHarness(t, "1\nALLOW\n", true, true)
-	// The source folder cannot be read at all, as in Terminal without Full Disk Access.
+	// The source folder cannot be read at all, as in a program without Full Disk Access.
 	if err := os.Chmod(h.container, 0); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(h.container, 0o700) }) //nolint:gosec // restoring a folder mode
-
-	if code := h.run("allow", "add", "hidden"); code != 0 {
-		t.Fatalf("exit = %d, output %q", code, h.out.String())
+	before := readFile(t, h.Dir.AllowlistFile())
+	if code := h.run("allow", "add", "hidden"); code == 0 {
+		t.Fatalf("exit = 0, output %q", h.out.String())
 	}
-	list, err := allowlist.Load(h.Dir.AllowlistFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range list.Chats {
-		found = found || e.JID == testfixture.HiddenJID
-	}
-	if !found {
-		t.Fatalf("allowlist = %+v", list)
+	if !strings.Contains(h.out.String(), "cannot be read") || readFile(t, h.Dir.AllowlistFile()) != before {
+		t.Fatalf("output %q", h.out.String())
 	}
 }
 

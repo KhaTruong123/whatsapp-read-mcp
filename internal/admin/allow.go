@@ -14,19 +14,22 @@ import (
 // MaxMatches is how many search results are shown.
 const MaxMatches = 20
 
-// ChatCatalog is the chat-name search used by allow add.
-type ChatCatalog interface {
-	Search(words string, limit int) ([]store.CatalogEntry, error)
-	Close() error
-}
+// FindError says why the chat search could not read WhatsApp Desktop's
+// database. State is a code such as no_full_disk_access, never text from the
+// database.
+type FindError struct{ State string }
+
+func (e *FindError) Error() string { return "chat search failed: " + e.State }
 
 // AllowDeps are the inputs of the allow subcommands.
 type AllowDeps struct {
 	IO            IO
 	AllowlistPath string
-	OpenCatalog   func() (ChatCatalog, error)
-	Now           func() time.Time
-	Zone          *time.Location
+	// FindChats searches chat names in WhatsApp Desktop's own database at the
+	// moment of the call, newest activity first. Nothing is stored.
+	FindChats func(words string, limit int) ([]store.CatalogEntry, error)
+	Now       func() time.Time
+	Zone      *time.Location
 }
 
 func (d AllowDeps) zone() *time.Location {
@@ -62,7 +65,7 @@ func matchesAll(name string, terms []string) bool {
 	return true
 }
 
-// AllowAdd searches chat names, lets the person pick one, and saves it after a typed ALLOW.
+// AllowAdd searches chat names in WhatsApp Desktop, lets the person pick one, and saves it after a typed ALLOW.
 func AllowAdd(d AllowDeps, words string) int {
 	out := d.IO.Out
 	if !d.IO.requireTerminal() {
@@ -77,15 +80,14 @@ func AllowAdd(d AllowDeps, words string) int {
 		say(out, "The allowlist file cannot be read. Nothing was changed.")
 		return ExitFailed
 	}
-	cat, err := d.OpenCatalog()
+	matches, err := d.FindChats(words, MaxMatches)
 	if err != nil {
-		say(out, "The message store cannot be opened. Nothing was changed.")
-		return ExitFailed
-	}
-	defer func() { _ = cat.Close() }()
-	matches, err := cat.Search(words, MaxMatches)
-	if err != nil {
-		say(out, "The chat search failed. Nothing was changed.")
+		var fe *FindError
+		if errors.As(err, &fe) {
+			sayf(out, "WhatsApp Desktop's database cannot be read (%s). Nothing was changed.\n", fe.State)
+		} else {
+			say(out, "The chat search failed. Nothing was changed.")
+		}
 		return ExitFailed
 	}
 	if len(matches) == 0 {

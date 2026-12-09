@@ -20,18 +20,40 @@ func termIO(input string, terminal bool) (IO, *bytes.Buffer) {
 	return IO{In: strings.NewReader(input), Out: out, IsTerminal: func() bool { return terminal }}, out
 }
 
-// allowSetup returns deps whose catalog is the synthetic fixture and whose
+// fixtureFinder stands in for the search of WhatsApp Desktop's database: it
+// answers from the synthetic fixture chats, newest first.
+func fixtureFinder(words string, limit int) ([]store.CatalogEntry, error) {
+	return findIn([]store.CatalogEntry{
+		{JID: testfixture.AllowedJID, Name: testfixture.AllowedLabel, Kind: "group", LastMessageAt: testfixture.BaseTime + 4000},
+		{JID: testfixture.HiddenJID, Name: testfixture.HiddenLabel, Kind: "group", LastMessageAt: testfixture.BaseTime + 2000},
+	}, words, limit), nil
+}
+
+func findIn(all []store.CatalogEntry, words string, limit int) []store.CatalogEntry {
+	terms := strings.Fields(strings.ToLower(words))
+	var out []store.CatalogEntry
+	for _, e := range all {
+		if matchesAll(e.Name, terms) {
+			out = append(out, e)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// allowSetup returns deps whose search is the synthetic fixture and whose
 // allowlist file is a fresh empty one.
 func allowSetup(t *testing.T, input string, terminal bool) (AllowDeps, *bytes.Buffer, string) {
 	t.Helper()
-	f := testfixture.New(t, nil)
 	path := filepath.Join(t.TempDir(), "allowlist.json")
 	io, out := termIO(input, terminal)
 	return AllowDeps{
 		IO: io, AllowlistPath: path,
-		OpenCatalog: func() (ChatCatalog, error) { return store.OpenCatalog(f.Dir.MessagesDB(), nil) },
-		Now:         func() time.Time { return time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC) },
-		Zone:        time.UTC,
+		FindChats: fixtureFinder,
+		Now:       func() time.Time { return time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC) },
+		Zone:      time.UTC,
 	}, out, path
 }
 
@@ -115,24 +137,38 @@ func TestAllowAddShowsNoMessageText(t *testing.T) {
 }
 
 func TestAllowAddCapsMatchesAtTwenty(t *testing.T) {
-	f := testfixture.New(t, nil)
-	w, err := store.OpenWriter(f.Dir.MessagesDB(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var all []store.CatalogEntry
 	for i := 0; i < 30; i++ {
-		jid := string(rune('a'+i%26)) + string(rune('a'+i/26)) + "@g.us"
-		if err := w.UpsertChat(store.Chat{JID: jid, Name: "Bulk chat", Kind: "group", LastMessageAt: int64(i + 1)}); err != nil {
-			t.Fatal(err)
-		}
+		all = append(all, store.CatalogEntry{JID: string(rune('a'+i%26)) + string(rune('a'+i/26)) + "@g.us", Name: "Bulk chat", Kind: "group", LastMessageAt: int64(i + 1)})
 	}
-	_ = w.Close()
 	io, out := termIO("\n", true)
 	d := AllowDeps{IO: io, AllowlistPath: filepath.Join(t.TempDir(), "a.json"), Zone: time.UTC,
-		OpenCatalog: func() (ChatCatalog, error) { return store.OpenCatalog(f.Dir.MessagesDB(), nil) }}
+		FindChats: func(words string, limit int) ([]store.CatalogEntry, error) { return findIn(all, words, limit), nil }}
 	AllowAdd(d, "bulk")
 	if n := strings.Count(out.String(), "Bulk chat"); n != MaxMatches {
 		t.Fatalf("listed %d matches", n)
+	}
+}
+
+func TestAllowAddStoresOnlyTheChosenChat(t *testing.T) {
+	d, _, path := allowSetup(t, "1\nALLOW\n", true)
+	if code := AllowAdd(d, "d"); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	l, err := allowlist.Load(path)
+	if err != nil || len(l.Chats) != 1 || l.Chats[0].JID != testfixture.AllowedJID {
+		t.Fatalf("list = %+v, %v", l, err)
+	}
+}
+
+func TestAllowAddReportsUnreadableDesktopDatabase(t *testing.T) {
+	d, out, path := allowSetup(t, "1\nALLOW\n", true)
+	d.FindChats = func(string, int) ([]store.CatalogEntry, error) { return nil, &FindError{State: "no_full_disk_access"} }
+	if code := AllowAdd(d, "group"); code != ExitFailed {
+		t.Fatalf("exit = %d", code)
+	}
+	if !strings.Contains(out.String(), "no_full_disk_access") || fileExists(path) {
+		t.Fatalf("output = %q, allowlist written = %v", out.String(), fileExists(path))
 	}
 }
 
