@@ -215,10 +215,13 @@ func codeOf(state string) logx.ErrCode {
 	return logx.CodeQueryFailed
 }
 
+// compactStore is a variable so a test can make the compaction fail.
+var compactStore = (*store.Writer).Compact
+
 // purgeRemoved deletes the rows, catalog entries, watermarks, queue requests
-// and media files of every chat that is not on the allowlist. When anything was
-// deleted it compacts messages.db, so the deleted text and names do not stay in
-// free pages.
+// and media files of every chat that is not on the allowlist. When a purge
+// is not compacted yet it compacts messages.db, so deleted text and names do not stay in
+// them.
 func purgeRemoved(root *datadir.Root, w *store.Writer, q *store.Queue, allowed []string) (int, error) {
 	if _, err := q.PurgeOutside(allowed); err != nil {
 		return 0, err
@@ -227,12 +230,17 @@ func purgeRemoved(root *datadir.Root, w *store.Writer, q *store.Queue, allowed [
 	if err != nil {
 		return 0, err
 	}
-	catalog, err := w.DeleteCatalogExcept(allowed)
+	if _, err := w.DeleteCatalogExcept(allowed); err != nil {
+		return 0, err
+	}
+	// Compact whenever an earlier purge is not compacted yet, not only after
+	// this run deleted rows: a compaction that failed must be retried.
+	pending, err := w.NeedsCompact()
 	if err != nil {
 		return 0, err
 	}
-	if deleted+catalog > 0 {
-		if err := w.Compact(); err != nil {
+	if pending {
+		if err := compactStore(w); err != nil {
 			return 0, err
 		}
 	}

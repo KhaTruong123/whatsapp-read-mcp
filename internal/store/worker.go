@@ -244,6 +244,11 @@ func (w *Writer) DeleteChatsExcept(keep []string) (int, error) {
 			return 0, w.failed()
 		}
 	}
+	if deleted > 0 {
+		if _, err := tx.Exec(markCompactPending); err != nil {
+			return 0, w.failed()
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, w.failed()
 	}

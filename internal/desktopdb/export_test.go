@@ -1,5 +1,7 @@
 package desktopdb
 
+import "github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
+
 // SetAfterSourceOpen runs f while a sync holds the source open, before it
 // reads any row. The returned func restores the previous hook.
 func SetAfterSourceOpen(f func()) (restore func()) {
@@ -35,4 +37,12 @@ func SetAfterMediaDirOpen(f func()) (restore func()) {
 	old := afterMediaDirOpen
 	afterMediaDirOpen = f
 	return func() { afterMediaDirOpen = old }
+}
+
+// SetCompactStore replaces the compaction step of a run. The returned func
+// restores the previous one.
+func SetCompactStore(f func(*store.Writer) error) (restore func()) {
+	old := compactStore
+	compactStore = f
+	return func() { compactStore = old }
 }

@@ -263,6 +263,57 @@ func TestOldCatalogRowsOfOtherChatsArePurged(t *testing.T) {
 	}
 }
 
+// A compaction that failed leaves the deleted names in free pages. The next
+// run deletes nothing, but it must still compact.
+func TestFailedCompactionIsRetriedByTheNextRun(t *testing.T) {
+	src := twoChats(t, sourceOpts{})
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	root, err := e.Dir.OpenRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.OpenWriterIn(root, "messages.db", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []store.Chat{
+		{JID: allowedJID, Name: allowedName, Kind: "group"},
+		{JID: hiddenJID, Name: hiddenName, Kind: "group"},
+	} {
+		if err := w.UpsertChat(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+
+	restore := desktopdb.SetCompactStore(func(*store.Writer) error { return errors.New("vacuum failed") })
+	if _, err := e.run(); err == nil {
+		restore()
+		t.Fatal("the run should fail when the compaction fails")
+	}
+	restore()
+	raw, _ := os.ReadFile(e.Dir.MessagesDB())
+	if !strings.Contains(string(raw), hiddenName) {
+		t.Fatal("test setup: the deleted name should still be in a free page after the failed compaction")
+	}
+
+	e.mustRun()
+	raw, err = os.ReadFile(e.Dir.MessagesDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{hiddenName, hiddenJID} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("messages.db still holds %q after the retry", leak)
+		}
+	}
+}
+
 func TestRemovedChatRowsDeleted(t *testing.T) {
 	src := twoChats(t, sourceOpts{})
 	src.close()

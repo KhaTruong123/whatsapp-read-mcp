@@ -45,10 +45,38 @@ func (w *Writer) DeleteCatalogExcept(keep []string) (int, error) {
 			return 0, w.failed()
 		}
 	}
+	if len(stale) > 0 {
+		if _, err := tx.Exec(markCompactPending); err != nil {
+			return 0, w.failed()
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, w.failed()
 	}
 	return len(stale), nil
+}
+
+// markCompactPending is run in the same transaction as a purge, so a purge
+// that committed always leaves the mark behind until a compaction succeeds.
+const markCompactPending = `INSERT INTO meta(key, value) VALUES ('compact_pending', '1') ON CONFLICT(key) DO UPDATE SET value='1'`
+
+// NeedsCompact reports whether deleted rows may still sit in the database
+// file: a purge committed and no compaction has succeeded since, or the file
+// holds free pages. A failed compaction therefore shows up again on the next
+// run, even when that run deletes nothing.
+func (w *Writer) NeedsCompact() (bool, error) {
+	if w.stage != nil {
+		return false, w.failed()
+	}
+	var pending int
+	if err := w.db.QueryRow(`SELECT count(*) FROM meta WHERE key = 'compact_pending'`).Scan(&pending); err != nil {
+		return false, w.failed()
+	}
+	var free int
+	if err := w.db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+		return false, w.failed()
+	}
+	return pending > 0 || free > 0, nil
 }
 
 // Compact rewrites the database file so deleted rows do not stay behind in
@@ -68,6 +96,9 @@ func (w *Writer) Compact() error {
 		return w.failed()
 	}
 	if _, err := conn.ExecContext(ctx, `VACUUM`); err != nil {
+		return w.failed()
+	}
+	if _, err := conn.ExecContext(ctx, `DELETE FROM meta WHERE key = 'compact_pending'`); err != nil {
 		return w.failed()
 	}
 	return nil
