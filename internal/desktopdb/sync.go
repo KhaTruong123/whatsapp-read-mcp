@@ -36,7 +36,7 @@ type Config struct {
 // Result counts what a run did. It holds counts and codes only.
 type Result struct {
 	State        string
-	Chats        int // catalog rows written
+	Chats        int // allowlisted chats found in the source
 	Messages     int // rows copied or refreshed
 	Revoked      int
 	Deleted      int // rows of chats no longer allowed
@@ -48,7 +48,7 @@ type Result struct {
 }
 
 // Run does one sync: purge what is no longer allowed, check the source,
-// refresh the catalog, copy allowlisted chats, then serve the media queue.
+// refresh the catalog rows of allowlisted chats, copy their messages, then serve the media queue.
 // The returned error is one of the Err values, or nil with State "ok".
 func Run(cfg Config) (Result, error) {
 	if cfg.Now == nil {
@@ -137,8 +137,15 @@ func Run(cfg Config) (Result, error) {
 	if err != nil {
 		return fail(w, err)
 	}
+	allowedSet := map[string]bool{}
+	for _, jid := range allowed {
+		allowedSet[jid] = true
+	}
 	byJID := map[string]sourceChat{}
 	for _, c := range chats {
+		if !allowedSet[c.jid] {
+			continue
+		}
 		kind := chatKind(c.jid)
 		last := int64(0)
 		if c.lastMessage.Valid {
@@ -149,7 +156,7 @@ func Run(cfg Config) (Result, error) {
 		}
 		byJID[c.jid] = c
 	}
-	res.Chats = len(chats)
+	res.Chats = len(byJID)
 
 	query := messageSelect(schema)
 	cutoffMs := cfg.Now().Add(-rereadWindow).UnixMilli()
@@ -208,8 +215,10 @@ func codeOf(state string) logx.ErrCode {
 	return logx.CodeQueryFailed
 }
 
-// purgeRemoved deletes the rows, watermarks, queue requests and media files of
-// every chat that is not on the allowlist.
+// purgeRemoved deletes the rows, catalog entries, watermarks, queue requests
+// and media files of every chat that is not on the allowlist. When anything was
+// deleted it compacts messages.db, so the deleted text and names do not stay in
+// free pages.
 func purgeRemoved(root *datadir.Root, w *store.Writer, q *store.Queue, allowed []string) (int, error) {
 	if _, err := q.PurgeOutside(allowed); err != nil {
 		return 0, err
@@ -217,6 +226,15 @@ func purgeRemoved(root *datadir.Root, w *store.Writer, q *store.Queue, allowed [
 	deleted, err := w.DeleteChatsExcept(allowed)
 	if err != nil {
 		return 0, err
+	}
+	catalog, err := w.DeleteCatalogExcept(allowed)
+	if err != nil {
+		return 0, err
+	}
+	if deleted+catalog > 0 {
+		if err := w.Compact(); err != nil {
+			return 0, err
+		}
 	}
 	if err := q.ResetWorking(); err != nil {
 		return 0, err

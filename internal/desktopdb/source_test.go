@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/KhaTruong123/whatsapp-read-mcp/internal/desktopdb"
+	"github.com/KhaTruong123/whatsapp-read-mcp/internal/store"
 )
 
 func dirListing(t *testing.T, dir string) []string {
@@ -176,29 +177,89 @@ func TestSyncCopiesOnlyAllowlistedChats(t *testing.T) {
 	}
 }
 
-func TestCatalogHasNamesButNoHiddenMessages(t *testing.T) {
+func TestCatalogHoldsOnlyAllowlistedChats(t *testing.T) {
 	src := twoChats(t, sourceOpts{})
 	src.chat(3, directJID, directName)
 	src.close()
 	e := newEnv(t, src)
 	e.allow(allowedJID)
 	e.mustRun()
-	if n := e.count(`SELECT count(*) FROM chats`); n != 3 {
+	if n := e.count(`SELECT count(*) FROM chats`); n != 1 {
 		t.Fatalf("catalog rows = %d", n)
 	}
 	var kind, name string
 	var last int64
-	if err := e.local().QueryRow(`SELECT name, kind, last_message_at FROM chats WHERE jid = ?`, hiddenJID).Scan(&name, &kind, &last); err != nil {
+	if err := e.local().QueryRow(`SELECT name, kind, last_message_at FROM chats WHERE jid = ?`, allowedJID).Scan(&name, &kind, &last); err != nil {
 		t.Fatal(err)
 	}
-	if name != hiddenName || kind != "group" || last != now.Add(-24*time.Hour).UnixMilli() {
-		t.Fatalf("hidden catalog row = %q %q %d", name, kind, last)
+	if name != allowedName || kind != "group" || last != now.Add(-24*time.Hour).UnixMilli() {
+		t.Fatalf("allowed catalog row = %q %q %d", name, kind, last)
 	}
-	if err := e.local().QueryRow(`SELECT kind FROM chats WHERE jid = ?`, directJID).Scan(&kind); err != nil || kind != "direct" {
-		t.Fatalf("direct kind = %q %v", kind, err)
+	for _, jid := range []string{hiddenJID, directJID} {
+		if n := e.count(`SELECT count(*) FROM chats WHERE jid = ?`, jid); n != 0 {
+			t.Fatalf("catalog rows of a chat that is not allowed = %d", n)
+		}
 	}
-	if n := e.count(`SELECT count(*) FROM messages WHERE chat_jid = ?`, hiddenJID); n != 0 {
-		t.Fatalf("hidden messages = %d", n)
+	raw, err := os.ReadFile(e.Dir.MessagesDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{hiddenName, directName, hiddenJID, directJID, canary} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("messages.db holds %q of a chat that is not allowed", leak)
+		}
+	}
+}
+
+// A store written by an older build holds the name, JID and last activity of
+// every chat. The next sync removes them and compacts the file.
+func TestOldCatalogRowsOfOtherChatsArePurged(t *testing.T) {
+	src := twoChats(t, sourceOpts{})
+	src.chat(3, directJID, directName)
+	src.close()
+	e := newEnv(t, src)
+	e.allow(allowedJID)
+	root, err := e.Dir.OpenRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.OpenWriterIn(root, "messages.db", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []store.Chat{
+		{JID: allowedJID, Name: allowedName, Kind: "group"},
+		{JID: hiddenJID, Name: hiddenName, Kind: "group"},
+		{JID: directJID, Name: directName, Kind: "direct"},
+	} {
+		if err := w.UpsertChat(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	raw, _ := os.ReadFile(e.Dir.MessagesDB())
+	if !strings.Contains(string(raw), hiddenName) {
+		t.Fatal("test setup: the old name should be in the file before the sync")
+	}
+
+	e.mustRun()
+	if n := e.count(`SELECT count(*) FROM chats`); n != 1 {
+		t.Fatalf("catalog rows after the sync = %d", n)
+	}
+	raw, err = os.ReadFile(e.Dir.MessagesDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{hiddenName, directName, hiddenJID, directJID} {
+		if strings.Contains(string(raw), leak) {
+			t.Fatalf("messages.db still holds %q after the purge", leak)
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM messages WHERE chat_jid = ?`, allowedJID); n != 3 {
+		t.Fatalf("allowed rows = %d", n)
 	}
 }
 

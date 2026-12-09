@@ -79,7 +79,7 @@ func TestGoodRunOnLockFreePathStillCommits(t *testing.T) {
 	e := newEnv(t, src)
 	e.allow(allowedJID)
 	r := e.mustRun()
-	if r.Messages != 3 || e.count(`SELECT count(*) FROM messages`) != 3 || e.count(`SELECT count(*) FROM chats`) != 2 {
+	if r.Messages != 3 || e.count(`SELECT count(*) FROM messages`) != 3 || e.count(`SELECT count(*) FROM chats`) != 1 {
 		t.Fatalf("result = %+v", r)
 	}
 }
