@@ -42,29 +42,6 @@ func spec(route Route) Spec {
 	return Spec{Route: route, Binary: "/opt/test/bin/wa-tool", DataDir: "/data/test dir & more"}
 }
 
-func TestPlistKeepAlive(t *testing.T) {
-	raw, err := Render(spec(RouteBridge))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(raw)
-	for _, want := range []string{
-		"<string>local.whatsapp-read-mcp.bridge</string>",
-		"<string>/opt/test/bin/wa-tool</string>", "<string>run</string>",
-		"<key>RunAtLoad</key>\n\t<true/>",
-		"<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>",
-		"<key>ProcessType</key>\n\t<string>Background</string>",
-		"<key>GOMEMLIMIT</key>\n\t\t<string>90MiB</string>",
-	} {
-		if !strings.Contains(s, want) {
-			t.Errorf("bridge plist lacks %q", want)
-		}
-	}
-	if strings.Contains(s, "StartInterval") || strings.Contains(s, "WatchPaths") {
-		t.Error("bridge plist must not poll")
-	}
-}
-
 func TestPlistIntervalAndWatchPath(t *testing.T) {
 	raw, err := Render(spec(RouteDesktopSync))
 	if err != nil {
@@ -92,7 +69,7 @@ func TestPlistPassesPlutilLint(t *testing.T) {
 	if err != nil {
 		t.Skip("plutil not available")
 	}
-	for _, r := range []Route{RouteBridge, RouteDesktopSync} {
+	for _, r := range []Route{RouteDesktopSync} {
 		raw, err := Render(spec(r))
 		if err != nil {
 			t.Fatal(err)
@@ -110,8 +87,8 @@ func TestPlistPassesPlutilLint(t *testing.T) {
 func TestRenderRefusesBadSpec(t *testing.T) {
 	for _, s := range []Spec{
 		{Route: "x", Binary: "/a", DataDir: "/b"},
-		{Route: RouteBridge, Binary: "relative/bin", DataDir: "/b"},
-		{Route: RouteBridge, Binary: "/a", DataDir: "relative"},
+		{Route: RouteDesktopSync, Binary: "relative/bin", DataDir: "/b"},
+		{Route: RouteDesktopSync, Binary: "/a", DataDir: "relative"},
 	} {
 		if _, err := Render(s); err == nil {
 			t.Errorf("Render(%+v) should fail", s)
@@ -122,8 +99,8 @@ func TestRenderRefusesBadSpec(t *testing.T) {
 func newAgent(t *testing.T, ctl *fakeCtl) (*Agent, Spec) {
 	t.Helper()
 	root := t.TempDir()
-	sp := Spec{Route: RouteBridge, Binary: "/opt/test/bin/wa-tool", DataDir: filepath.Join(root, "data")}
-	return &Agent{Label: LabelBridge, AgentsDir: filepath.Join(root, "agents"), UID: 501, Ctl: ctl}, sp
+	sp := Spec{Route: RouteDesktopSync, Binary: "/opt/test/bin/wa-tool", DataDir: filepath.Join(root, "data")}
+	return &Agent{Label: LabelDesktopSync, AgentsDir: filepath.Join(root, "agents"), UID: 501, Ctl: ctl}, sp
 }
 
 func TestInstallWritesPlistWith0644AndBootstraps(t *testing.T) {
@@ -147,7 +124,7 @@ func TestInstallReplacesLoadedAgent(t *testing.T) {
 	if err := a.Install(sp); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"bootout gui/501/" + LabelBridge, "bootstrap gui/501"}
+	want := []string{"bootout gui/501/" + LabelDesktopSync, "bootstrap gui/501"}
 	if strings.Join(ctl.calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("calls = %v", ctl.calls)
 	}
@@ -175,7 +152,7 @@ func TestUninstallBootsOutAndDeletesPlist(t *testing.T) {
 }
 
 func TestBootoutFailureIsReported(t *testing.T) {
-	ctl := &fakeCtl{loaded: true, failOn: "bootout gui/501/" + LabelBridge}
+	ctl := &fakeCtl{loaded: true, failOn: "bootout gui/501/" + LabelDesktopSync}
 	a, _ := newAgent(t, ctl)
 	if err := a.Bootout(); err == nil {
 		t.Fatal("expected an error")
@@ -183,7 +160,7 @@ func TestBootoutFailureIsReported(t *testing.T) {
 }
 
 func TestPlistHasNoLogPaths(t *testing.T) {
-	for _, route := range []Route{RouteBridge, RouteDesktopSync} {
+	for _, route := range []Route{RouteDesktopSync} {
 		raw, err := Render(spec(route))
 		if err != nil {
 			t.Fatal(err)

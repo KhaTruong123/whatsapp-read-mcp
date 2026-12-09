@@ -11,21 +11,16 @@ import (
 	"strings"
 )
 
-// Route selects which ingest process the agent runs.
+// Route selects which agent the plist describes.
 type Route string
 
 const (
-	// RouteBridge runs the linked-device bridge and restarts it after a crash.
-	RouteBridge Route = "bridge"
 	// RouteDesktopSync runs the Desktop database sync every minute and when its inputs change.
 	RouteDesktopSync Route = "desktop-sync"
 )
 
-// Labels of the two agents.
-const (
-	LabelBridge      = "local.whatsapp-read-mcp.bridge"
-	LabelDesktopSync = "local.whatsapp-read-mcp.desktop-sync"
-)
+// LabelDesktopSync is the label of the sync agent.
+const LabelDesktopSync = "local.whatsapp-read-mcp.desktop-sync"
 
 const (
 	// MemoryLimit is the soft Go heap limit given to the background process.
@@ -44,8 +39,6 @@ type Spec struct {
 // Label returns the agent label of the route.
 func (s Spec) Label() (string, error) {
 	switch s.Route {
-	case RouteBridge:
-		return LabelBridge, nil
 	case RouteDesktopSync:
 		return LabelDesktopSync, nil
 	}
@@ -60,13 +53,6 @@ func (s Spec) validate() error {
 		return errors.New("launchd: binary and data directory must be absolute paths")
 	}
 	return nil
-}
-
-func (s Spec) subcommand() string {
-	if s.Route == RouteBridge {
-		return "run"
-	}
-	return "sync"
 }
 
 // Render returns the plist XML.
@@ -99,25 +85,21 @@ func Render(s Spec) ([]byte, error) {
 		return nil, err
 	}
 	b.WriteString("\t<key>ProgramArguments</key>\n\t<array>\n")
-	for _, a := range []string{s.Binary, s.subcommand()} {
+	for _, a := range []string{s.Binary, "sync"} {
 		if err := strItem(a); err != nil {
 			return nil, err
 		}
 	}
 	b.WriteString("\t</array>\n")
 	b.WriteString("\t<key>RunAtLoad</key>\n\t<true/>\n")
-	if s.Route == RouteBridge {
-		b.WriteString("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n")
-	} else {
-		fmt.Fprintf(&b, "\t<key>StartInterval</key>\n\t<integer>%d</integer>\n", SyncIntervalSeconds)
-		b.WriteString("\t<key>WatchPaths</key>\n\t<array>\n")
-		for _, p := range []string{filepath.Join(s.DataDir, "media-queue.db"), filepath.Join(s.DataDir, "allowlist.json")} {
-			if err := strItem(p); err != nil {
-				return nil, err
-			}
+	fmt.Fprintf(&b, "\t<key>StartInterval</key>\n\t<integer>%d</integer>\n", SyncIntervalSeconds)
+	b.WriteString("\t<key>WatchPaths</key>\n\t<array>\n")
+	for _, p := range []string{filepath.Join(s.DataDir, "media-queue.db"), filepath.Join(s.DataDir, "allowlist.json")} {
+		if err := strItem(p); err != nil {
+			return nil, err
 		}
-		b.WriteString("\t</array>\n")
 	}
+	b.WriteString("\t</array>\n")
 	if err := str("ProcessType", "Background"); err != nil {
 		return nil, err
 	}
