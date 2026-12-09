@@ -7,7 +7,12 @@
 # only, never the text that matched. The module path of this repository is the
 # one allowed mention of the account name.
 #   (no flag)    scan tracked and new, not ignored, files
-#   --history    also scan every line ever added or removed in git history
+#   --history    also scan every line ever added or removed in git history.
+#                It reports every hit, including old commits whose hits were
+#                reviewed and are known and allowed (the maker's name in early
+#                tool texts, an old scanner line). Read the list, do not expect
+#                exit 0 on this repository. The normal scan and make check do
+#                not run it.
 #   --self-test  prove the scan fails on a planted file and passes on a clean one
 set -u
 
@@ -53,6 +58,7 @@ scan_history() {
 	if [ -n "$hits" ]; then
 		echo "personal data pattern in history at (commit file changed-lines):"
 		echo "$hits"
+		echo "note: history mode reports known allowed hits from old commits too; compare the list with the reviewed one"
 		return 1
 	fi
 	echo "history: clean"
