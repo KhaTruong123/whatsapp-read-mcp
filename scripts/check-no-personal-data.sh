@@ -3,7 +3,8 @@
 # Fails when the repository holds the maker's name, a home path, a phone number,
 # or a term from the ignored local file .personal-data-terms
 # (one term per line, case-insensitive, missing file allowed). Company names live
-# only in that local file, never in a tracked file. Prints file and line (or commit and file)
+# only in that local file, never in a tracked file. The LICENSE file is skipped:
+# it names the copyright holder on purpose. Prints file and line (or commit and file)
 # only, never the text that matched. The module path of this repository is the
 # one allowed mention of the account name.
 #   (no flag)    scan tracked and new, not ignored, files
@@ -33,7 +34,7 @@ load_local_terms() {
 
 scan_tree() {
 	found=0
-	files=$(git ls-files --cached --others --exclude-standard | grep -v "^$terms_file\$")
+	files=$(git ls-files --cached --others --exclude-standard | grep -v -e "^$terms_file\$" -e '^LICENSE$')
 	[ -n "$files" ] || { echo "check-no-personal-data: no files"; return 0; }
 	hits=$(printf '%s\n' "$files" | while IFS= read -r f; do
 		[ -f "$f" ] || continue

@@ -1,8 +1,9 @@
 whatsapp-read-mcp
 
 This project reads WhatsApp Desktop's local chat database in read-only mode and
-serves allowlisted chats to Claude through MCP. It is for personal,
-non-commercial use and comes with no warranty.
+serves allowlisted chats to Claude through MCP. It is released under the MIT
+License (see LICENSE), comes with no warranty, and is not affiliated with
+WhatsApp or Meta.
 
 Prior art credited here. Both projects are published under the MIT License and
 both read WhatsApp Desktop's local files instead of connecting to WhatsApp. From
