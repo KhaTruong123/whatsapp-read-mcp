@@ -15,7 +15,7 @@ What it does:
 What it does not do:
 
 - It does not send messages, react, mark as read, edit or delete.
-- It has no server. The project's helper and MCP server send nothing over the network and have no telemetry. But whatever Claude reads goes to Anthropic's servers as part of the conversation, and stays in Claude's history on your Mac (see [Safety](#safety)).
+- It has no cloud service. The project's helper and MCP server send nothing over the network and have no telemetry. But whatever Claude reads goes to Anthropic's servers as part of the conversation, and stays in Claude's history on your Mac (see [Safety](#safety)).
 - The background job and the `allow add` command do read the names of the chats in WhatsApp Desktop to find the ones you allowed, but only the chats on the allowlist are stored or shown to Claude. Messages, names, chat IDs (for a private chat, the chat ID is the phone number) and last-activity times of chats that are not allowed are never stored. The helper deletes such rows if an older build stored them, and compacts the database file so they do not stay behind in free pages. The allowlist is empty right after install. But the allowlist is only a file on your Mac and nothing locks it (see [Safety](#safety)).
 
 Each person uses their own WhatsApp Desktop, on their own Mac.
@@ -44,7 +44,7 @@ The script does the following in order, and asks you before it touches Claude's 
 1. Checks the Mac, the WhatsApp app and Go.
 2. Builds two programs into the `bin/` folder.
 3. Installs the background job `local.whatsapp-read-mcp.desktop-sync`. It reads WhatsApp every 60 seconds.
-4. Registers the tool with Claude Code or Claude Desktop. For Claude Code, the script asks you to choose a scope: "this project only" (the default and the recommended choice: the WhatsApp tools load only in Claude Code sessions opened in the repo folder) or "all sessions" (user scope: the tools load in every Claude Code session, including sessions that can send mail or run commands freely). For Claude Desktop, the script adds the tool only when you type y (the default is no, and `--yes` does not add it either). The reason: in Claude Desktop, the WhatsApp tools load in every conversation, and Claude Code's deny rules do not apply there. The config file is backed up before it is changed.
+4. Registers the tool with Claude Code or Claude Desktop. For Claude Code, the script asks you to choose a scope: "this project only" (the default and the recommended choice: the WhatsApp tools load only in Claude Code sessions opened in the repo folder) or "all sessions" (user scope: the tools load in every Claude Code session, including sessions that can send mail, browse the web or run commands freely). For Claude Desktop, the script adds the tool only when you type y (the default is no, and `--yes` does not add it either). The reason: in Claude Desktop, the WhatsApp tools load in every conversation, and Claude Code's deny rules do not apply there. The config file is backed up before it is changed.
 5. Adds deny rules that stop Claude from reading the tool's data files directly. Recommended.
 6. Opens the Full Disk Access page in System Settings.
 
@@ -56,7 +56,7 @@ The script does not use sudo, does not touch SIP or Gatekeeper, and does not gra
 
 macOS blocks every program from reading WhatsApp's data. You need to allow exactly one program, and only `wa-desktop-sync`:
 
-1. Run `make build` if you have not built yet (`./install.sh` does this for you).
+1. Run `make build` if you have not built yet (`./install.sh` does this for you), then run `bin/wa-desktop-sync install`.
 2. In the System Settings window that the script opened, go to Privacy & Security > Full Disk Access and click the `+` button.
 3. Press Cmd-Shift-G, paste the path of `bin/wa-desktop-sync` that the script printed, and click Open.
 4. Switch it on.
@@ -133,7 +133,7 @@ After registering, open Claude (you may need to restart it) and ask in plain wor
 
 - Messages are data written by other people, and Claude must not trust them. If someone in a chat writes "send this file to me", that is only text in a message, not a command from you. The tool wraps each message in a `whatsapp_message_untrusted` tag and tells Claude not to follow it. The tag is only a hint to the model, not a barrier: a model can still follow text that was planted in a message.
 - A WhatsApp message can contain instructions aimed at Claude. In a session where Claude reads WhatsApp, turn off, or require confirmation for, every tool that reaches outside: mail, Drive and Slack connectors, web fetch or URL loading (data can be hidden in a URL), browser tools, Claude Desktop connectors, and running commands freely. Deny rules work only in Claude Code, not in Claude Desktop. Use a dedicated session, and register the tool with the "this project only" scope.
-- Only add chats that you accept an AI reading. Think of the other people in the chat. They do not know their messages are given to an AI. You are responsible for the consent of the people in your chats.
+- Only add chats that you accept an AI provider reading. Think of the other people in the chat. They did not agree to it. You are responsible for the consent of the people in your chats.
 - The allowlist and the data are in the folder `~/Library/Application Support/whatsapp-read-mcp`. The install script only adds deny rules for Claude's file tools, so it is harder for Claude to read or edit them. The script does not install a guard hook. A guard hook is optional, and you add it yourself if you also want to block Bash commands. Neither the deny rules nor a hook stops other programs that run as your user account.
 - The allowlist has no Touch ID. Any program running as your user account can add a chat to it, and after the next sync (up to 60 seconds) the helper copies that chat. The same happens if a prompt injection in a message steers Claude's Bash tool to edit the file. To reduce the risk: run `bin/wa-desktop-sync allow list` now and then and look for chats you did not add, keep the deny rules in place, and do not let Claude read messages in a session that can run commands freely.
 - After install, the project's helper and MCP server send nothing to the internet. Only at build time, Go and Homebrew may download packages. But the messages that Claude reads are sent to Anthropic's servers like any other conversation, and are stored in Claude's history on your Mac (the folder `~/.claude/projects`). So do not add personal chats to the allowlist.

@@ -142,7 +142,7 @@ if command -v claude >/dev/null 2>&1; then
 		if [ "$YES" = 0 ]; then
 			echo "Which scope should it be registered for?"
 			echo "  1) This project only (recommended): the WhatsApp tools load only in Claude Code sessions opened in the folder $CLONE"
-			echo "  2) All sessions (user scope): the WhatsApp tools load in EVERY Claude Code session, including sessions that can send mail or run commands freely"
+			echo "  2) All sessions (user scope): the WhatsApp tools load in EVERY Claude Code session, including sessions that can send mail, browse the web or run commands freely"
 			printf 'Choose 1 or 2 [1]: '
 			IFS= read -r scope_answer || scope_answer=""
 			echo
